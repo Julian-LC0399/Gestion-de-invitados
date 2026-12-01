@@ -3,10 +3,23 @@ from auth import cerrar_sesion_usuario
 
 
 OPCIONES_MENU = [
+    ("inicio", "🏠 Inicio"),
     ("usuarios", "👥 Gestión de usuarios"),
     ("productos", "📦 Productos"),
+    ("asignaciones", "📋 Asignaciones"),
     ("bitacora", "🕵️ Bitácora"),
 ]
+
+PERMISOS_MENU = {
+    "usuarios": {"USUARIOS_GESTIONAR"},
+    "productos": {"PRODUCTOS_GESTIONAR"},
+    "asignaciones": {
+        "ASIGNACIONES_GESTIONAR",
+        "ASIGNACIONES_VER_TODAS",
+        "ASIGNACIONES_VER_PROPIAS",
+    },
+    "bitacora": {"BITACORA_VER"},
+}
 
 
 def _cerrar_sesion_limpio(usuario: dict | None) -> None:
@@ -15,6 +28,14 @@ def _cerrar_sesion_limpio(usuario: dict | None) -> None:
         del st.session_state[clave]
     st.query_params.clear()
     st.rerun()
+
+
+def _puede_ver(vista_id: str, permisos: set[str]) -> bool:
+    """Un permiso = una entrada de menú. Inicio es visible para todos."""
+    if vista_id == "inicio":
+        return True
+    requeridos = PERMISOS_MENU.get(vista_id, set())
+    return bool(requeridos & permisos)
 
 
 def renderizar_menu(usuario: dict | None) -> str:
@@ -40,14 +61,16 @@ def renderizar_menu(usuario: dict | None) -> str:
         )
 
         st.markdown("**Navegación**")
-        for vista_id, etiqueta in OPCIONES_MENU:
-            if vista_id == "usuarios" and "USUARIOS_GESTIONAR" not in permisos:
-                continue
-            if vista_id == "productos" and "PRODUCTOS_GESTIONAR" not in permisos:
-                continue
-            if vista_id == "bitacora" and "BITACORA_VER" not in permisos:
-                continue
+        opciones_visibles = [
+            (vid, etiqueta)
+            for vid, etiqueta in OPCIONES_MENU
+            if _puede_ver(vid, permisos)
+        ]
 
+        if not opciones_visibles:
+            st.caption("Sin módulos habilitados para tu rol.")
+
+        for vista_id, etiqueta in opciones_visibles:
             es_activa = vista_actual == vista_id
             if st.button(
                 etiqueta,
