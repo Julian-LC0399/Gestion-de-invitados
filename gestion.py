@@ -33,7 +33,6 @@ def _cb_limpiar_p2() -> None:
 
 
 def _mensaje_error_integridad(exc: Exception) -> str:
-    """Convierte errores de UNIQUE/FK en mensajes amigables."""
     texto = str(exc)
     if "Duplicate entry" in texto:
         if "cedula" in texto:
@@ -380,7 +379,21 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                     st.success("✅ Mostrando usuario seleccionado")
 
             if datos_filtrados:
+                # Inyección de estilos directamente en el HTML para el iframe
                 html_lineas = [
+                    """
+                    <style>
+                        body { margin: 0; padding: 0; background-color: transparent; }
+                        .tabla-recursos { width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Arial, sans-serif; }
+                        .tabla-recursos th { background-color: #0D47A1 !important; color: #FFFFFF !important; font-weight: bold; text-align: center; padding: 10px; border: 1px solid #dee2e6; font-size: 13px; text-transform: uppercase; }
+                        .tabla-recursos td { color: #1A2332; border: 1px solid #dee2e6; padding: 10px; text-align: left; font-size: 13px; }
+                        .tabla-recursos tr:nth-child(even) { background-color: #F5F9FF; }
+                        .text-success { color: #047857; font-weight: bold; }
+                        .text-danger { color: #b91c1c; font-weight: bold; }
+                        .text-warning { color: #b45309; font-weight: bold; }
+                        code { background-color: rgba(0,0,0,0.05); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
+                    </style>
+                    """,
                     '<table class="tabla-recursos"><thead><tr>'
                     '<th style="width: 11%;">CÉDULA</th>'
                     '<th style="width: 22%;">NOMBRE</th>'
@@ -630,6 +643,16 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
 
                 if datos_aud:
                     html = [
+                        """
+                        <style>
+                            body { margin: 0; padding: 0; background-color: transparent; }
+                            .tabla-recursos { width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Arial, sans-serif; }
+                            .tabla-recursos th { background-color: #0D47A1 !important; color: #FFFFFF !important; font-weight: bold; text-align: center; padding: 10px; border: 1px solid #dee2e6; font-size: 13px; text-transform: uppercase; }
+                            .tabla-recursos td { color: #1A2332; border: 1px solid #dee2e6; padding: 10px; text-align: left; font-size: 13px; }
+                            .tabla-recursos tr:nth-child(even) { background-color: #F5F9FF; }
+                            code { background-color: rgba(0,0,0,0.05); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
+                        </style>
+                        """,
                         '<table class="tabla-recursos"><thead><tr>'
                         "<th>FECHA</th><th>USUARIO</th><th>ACCIÓN</th>"
                         "<th>ANTERIOR</th><th>NUEVO</th><th>JUSTIFICACIÓN</th>"

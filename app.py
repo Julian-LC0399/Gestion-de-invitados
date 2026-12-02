@@ -105,7 +105,8 @@ from db import get_connection, reparar_claves_iniciales
 from gestion import mostrar_gestion_usuarios
 from inicio import mostrar_inicio
 from menu import renderizar_menu
-from productos import mostrar_gestion_productos, mostrar_gestion_asignaciones
+from productos import mostrar_gestion_productos
+from asignaciones import mostrar_gestion_asignaciones
 from seguridad import mostrar_seguridad
 
 
