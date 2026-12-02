@@ -493,186 +493,172 @@ def cerrar_sesion_usuario(usuario: dict | None) -> None:
 # ==========================================================================
 def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
     """
-    Dibuja: imagen del logo (si existe) + título 'Sistema de Gestión de Fiestas'.
-    No dibuja el formulario.
+    Encabezado: Logo arriba, título debajo. Todo controlado por stilles.css.
     """
-    # Imagen del logo (si existe)
     if logo_b64:
         st.markdown(
             f"""
-            <div style='display: flex; justify-content: center; align-items: center;
-                        padding: 6px 0 10px 0;'>
-                <img src="data:{logo_mime};base64,{logo_b64}"
-                     style='width: 110px; height: 110px; object-fit: contain;'
-                     alt="Logo">
+            <div class='login-logo'>
+                <img src="data:{logo_mime};base64,{logo_b64}" alt="Logo AgroFalini">
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    # Título debajo de la imagen
     st.markdown(
         """
-        <div style='text-align: center; padding: 0 0 10px 0;'>
-            <h1 style='color: #003366; font-size: 30px; font-weight: 900;
-                       margin: 0; letter-spacing: 1px; line-height: 1.2;'>
-                Sistema de Gestión de Fiestas
-            </h1>
-            <div style='width: 60%; height: 3px;
-                        background: linear-gradient(90deg, #003366, #3498db);
-                        margin: 10px auto 0 auto; border-radius: 2px;'>
-            </div>
+        <div class='login-main-title'>
+            <h1>Sistema de Gestión<br>de Fiestas</h1>
+        </div>
+        <div class='login-subtitle-container'>
+            <h3>Control y Administración de Eventos</h3>
+            <div class='login-gradient-bar'></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-def _formulario_recuperacion(canvas_login, logo_b64: str | None, logo_mime: str | None) -> None:
+def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> None:
     bloquear_autocompletado()
 
-    with canvas_login.container():
-        _, col2, _ = st.columns([1, 2, 1])
+    _, col2, _ = st.columns([1, 2, 1])
 
-        with col2:
-            st.markdown('<div class="login-container">', unsafe_allow_html=True)
-            _encabezado_login(logo_b64, logo_mime)
+    with col2:
+        st.markdown('<div class="login-container">', unsafe_allow_html=True)
+        _encabezado_login(logo_b64, logo_mime)
 
-            st.markdown(
-                "<p style='color: #003366; font-weight: bold; font-size: 16px;'>"
-                "Restablecer Contraseña</p>",
-                unsafe_allow_html=True,
+        st.markdown(
+            "<p class='login-form-title'>Restablecer Contraseña</p>",
+            unsafe_allow_html=True,
+        )
+
+        with st.form("recuperacion_form", clear_on_submit=False):
+            usuario = st.text_input("Usuario", key="rec_usuario")
+            clave_actual = st.text_input(
+                "Contraseña actual", type="password", key="rec_clave_actual"
+            )
+            clave_nueva = st.text_input(
+                "Nueva contraseña",
+                type="password",
+                key="rec_clave_nueva",
             )
 
-            with st.form("recuperacion_form", clear_on_submit=False):
-                usuario = st.text_input("Usuario", key="rec_usuario")
-                clave_actual = st.text_input(
-                    "Contraseña actual", type="password", key="rec_clave_actual"
-                )
-                ver_nueva = st.checkbox(
-                    "Mostrar nueva contraseña", key="rec_ver_nueva", value=False
-                )
-                clave_nueva = st.text_input(
-                    "Nueva contraseña",
-                    type="text" if ver_nueva else "password",
-                    key="rec_clave_nueva",
-                )
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                submit_cambio = st.form_submit_button("ACTUALIZAR", use_container_width=True)
+            with col_btn2:
+                submit_volver = st.form_submit_button("VOLVER", use_container_width=True)
 
-                col_btn1, col_btn2 = st.columns(2)
-                with col_btn1:
-                    submit_cambio = st.form_submit_button("ACTUALIZAR", use_container_width=True)
-                with col_btn2:
-                    submit_volver = st.form_submit_button("VOLVER", use_container_width=True)
+            if submit_volver:
+                st.session_state["modo_recuperacion"] = False
+                st.rerun()
 
-                if submit_volver:
-                    st.session_state["modo_recuperacion"] = False
-                    canvas_login.empty()
-                    st.rerun()
-
-                if submit_cambio:
-                    if not usuario or not clave_actual or not clave_nueva:
-                        st.warning("Debe completar todos los campos.")
+            if submit_cambio:
+                if not usuario or not clave_actual or not clave_nueva:
+                    st.warning("Debe completar todos los campos.")
+                else:
+                    es_valida, msg_politica = validar_politica_clave(clave_nueva)
+                    if not es_valida:
+                        st.error(msg_politica)
                     else:
-                        es_valida, msg_politica = validar_politica_clave(clave_nueva)
-                        if not es_valida:
-                            st.error(msg_politica)
-                        else:
-                            conn = get_connection()
-                            try:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        "SELECT id FROM usuarios WHERE LOWER(usuario) = %s LIMIT 1",
-                                        (usuario.strip().lower(),),
-                                    )
-                                    user = cur.fetchone()
-                            finally:
-                                conn.close()
-
-                            if not user:
-                                st.error("El usuario no existe.")
-                            else:
-                                resultado = cambiar_clave_usuario(
-                                    usuario_id=user["id"],
-                                    clave_actual=clave_actual,
-                                    clave_nueva=clave_nueva,
+                        conn = get_connection()
+                        try:
+                            with conn.cursor() as cur:
+                                cur.execute(
+                                    "SELECT id FROM usuarios WHERE LOWER(usuario) = %s LIMIT 1",
+                                    (usuario.strip().lower(),),
                                 )
-                                if not resultado.get("exito"):
-                                    st.error(
-                                        resultado.get("mensaje", "No se pudo actualizar la contraseña.")
-                                    )
-                                else:
-                                    st.success("Contraseña actualizada correctamente. Inicie sesión.")
-                                    st.session_state["modo_recuperacion"] = False
-                                    for _k in ["usuario", "vista_activa", "_vista_anterior"]:
-                                        st.session_state.pop(_k, None)
-                                    canvas_login.empty()
-                                    st.rerun()
+                                user = cur.fetchone()
+                        finally:
+                            conn.close()
 
-            st.markdown("</div>", unsafe_allow_html=True)
+                        if not user:
+                            st.error("El usuario no existe.")
+                        else:
+                            resultado = cambiar_clave_usuario(
+                                usuario_id=user["id"],
+                                clave_actual=clave_actual,
+                                clave_nueva=clave_nueva,
+                            )
+                            if not resultado.get("exito"):
+                                st.error(
+                                    resultado.get("mensaje", "No se pudo actualizar la contraseña.")
+                                )
+                            else:
+                                st.success("Contraseña actualizada correctamente. Inicie sesión.")
+                                st.session_state["modo_recuperacion"] = False
+                                for _k in ["usuario", "vista_activa", "_vista_anterior"]:
+                                    st.session_state.pop(_k, None)
+                                st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 def mostrar_login() -> None:
     logo_b64, logo_mime = get_logo_base64()
     bloquear_autocompletado()
 
-    canvas_login = st.empty()
-
+    # Modo recuperación
     if st.session_state.get("modo_recuperacion", False):
-        _formulario_recuperacion(canvas_login, logo_b64, logo_mime)
+        _formulario_recuperacion(logo_b64, logo_mime)
         return
 
-    with canvas_login.container():
-        _, col2, _ = st.columns([1, 2, 1])
+    _, col2, _ = st.columns([1, 2, 1])
 
-        with col2:
-            st.markdown('<div class="login-container">', unsafe_allow_html=True)
+    with col2:
+        st.markdown('<div class="login-container">', unsafe_allow_html=True)
 
-            # 1) Logo + título "Sistema de Gestión de Fiestas"
-            _encabezado_login(logo_b64, logo_mime)
+        # 1) Logo + título + subtítulo
+        _encabezado_login(logo_b64, logo_mime)
 
-            # 2) Formulario de login DEBAJO del título
-            with st.form("login_form", clear_on_submit=False):
-                st.markdown(
-                    "<p style='color: #003366; font-weight: bold; font-size: 16px;'>"
-                    "Acceso al Sistema</p>",
-                    unsafe_allow_html=True,
-                )
-                usuario = st.text_input("Usuario", key="input_user_login")
+        # 2) Formulario de login
+        with st.form("login_form", clear_on_submit=False):
+            st.markdown(
+                "<p class='login-form-title'>Acceso al Sistema</p>",
+                unsafe_allow_html=True,
+            )
+            usuario = st.text_input("Usuario", key="input_user_login")
 
-                # Control único de "ver contraseña" (checkbox) -> evita duplicados/superposición
-                ver_clave = st.checkbox(
-                    "Mostrar contraseña", key="input_ver_clave_login", value=False
-                )
-                clave = st.text_input(
-                    "Contraseña",
-                    type="text" if ver_clave else "password",
-                    key="input_pass_login",
-                )
+            # Input de contraseña (Streamlit ya incluye el ojito nativo)
+            clave = st.text_input(
+                "Contraseña",
+                type="password",
+                key="input_pass_login",
+            )
 
-                if st.form_submit_button("INGRESAR", use_container_width=True):
-                    if not usuario or not clave:
-                        st.warning("Debe ingresar usuario y contraseña.")
+            if st.form_submit_button("INGRESAR", use_container_width=True):
+                if not usuario or not clave:
+                    st.warning("Debe ingresar usuario y contraseña.")
+                else:
+                    resultado = procesar_login(usuario, clave)
+                    if resultado.get("exito"):
+                        st.session_state.usuario = resultado["usuario"]
+                        st.session_state.vista_activa = "inicio"
+                        st.rerun()
                     else:
-                        resultado = procesar_login(usuario, clave)
-                        if resultado.get("exito"):
-                            st.session_state.usuario = resultado["usuario"]
-                            st.session_state.vista_activa = "inicio"
-                            canvas_login.empty()
-                            st.rerun()
-                        else:
-                            st.error(
-                                resultado.get("mensaje", "Credenciales incorrectas.")
-                            )
+                        st.error(
+                            resultado.get("mensaje", "Credenciales incorrectas.")
+                        )
 
-            col_link1, col_link2, col_link3 = st.columns([1, 2, 1])
-            with col_link2:
-                if st.button(
-                    "¿Olvidaste tu contraseña?",
-                    use_container_width=True,
-                    key="btn_ir_recuperacion",
-                ):
-                    st.session_state["modo_recuperacion"] = True
-                    canvas_login.empty()
-                    st.rerun()
+        col_link1, col_link2, col_link3 = st.columns([1, 2, 1])
+        with col_link2:
+            if st.button(
+                "¿Olvidaste tu contraseña?",
+                use_container_width=True,
+                key="btn_ir_recuperacion",
+            ):
+                st.session_state["modo_recuperacion"] = True
+                st.rerun()
 
-            st.markdown("</div>", unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # Footer
+    st.markdown(
+        """
+        <div class='login-footer'>
+            2026 Sistema de Gestión de Fiestas | AgroFalini Corp
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )

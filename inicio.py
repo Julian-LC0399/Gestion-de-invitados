@@ -23,8 +23,8 @@ def mostrar_inicio(usuario: dict | None = None) -> None:
     st.markdown(
         f"""
         <div class="card-panel">
-            <h3 style="margin-top: 0; color: #064e3b;">Bienvenido, {nombre}</h3>
-            <p style="color: #475569; margin-bottom: 0.75rem;">
+            <h3 style="margin-top: 0; color: #0D47A1;">Bienvenido, {nombre}</h3>
+            <p style="color: #4A5A72; margin-bottom: 0.75rem;">
                 Has ingresado al sistema con perfil <strong>{rol}</strong> ({cargo}).
                 Utiliza el menú lateral para desplazarte entre las secciones habilitadas para tu cuenta.
             </p>
@@ -36,8 +36,8 @@ def mostrar_inicio(usuario: dict | None = None) -> None:
     st.markdown(
         """
         <div class="card-panel">
-            <h4 style="margin-top: 0; color: #064e3b;">Accesos y Módulos Disponibles</h4>
-            <ul style="margin-bottom: 0; color: #334155; line-height: 1.7;">
+            <h4 style="margin-top: 0; color: #0D47A1;">Accesos y Módulos Disponibles</h4>
+            <ul style="margin-bottom: 0; color: #4A5A72; line-height: 1.7;">
                 <li><strong>Productos:</strong> consulta y administración del catálogo de recursos y existencias.</li>
                 <li><strong>Asignaciones:</strong> registro y seguimiento de entregas y devoluciones de recursos.</li>
                 <li><strong>Gestión de usuarios:</strong> administración de cuentas, roles, bloqueos y políticas de clave.</li>

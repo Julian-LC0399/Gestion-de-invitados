@@ -1,5 +1,5 @@
 import streamlit as st
-from auth import cerrar_sesion_usuario
+from auth import cerrar_sesion_usuario, get_logo_base64
 
 
 OPCIONES_MENU = [
@@ -43,22 +43,20 @@ def renderizar_menu(usuario: dict | None) -> str:
     vista_actual = st.session_state.get("vista_activa", "inicio")
 
     with st.sidebar:
-        nombre = (usuario or {}).get("nombre") or (usuario or {}).get("usuario") or "Usuario"
-        rol = (usuario or {}).get("rol", "")
-        cargo = (usuario or {}).get("cargo") or "Sin cargo asignado"
-
-        st.markdown(
-            f"""
-            <div class="card-panel" style="margin-bottom: 1rem;">
-                <div style="font-weight: 700; font-size: 1.05rem; color: #064e3b;">{nombre}</div>
-                <div style="font-size: 0.85rem; color: #475569; margin-top: 0.15rem;">{cargo}</div>
-                <div style="margin-top: 0.45rem;">
-                    <span class="login-badge" style="margin-bottom: 0;">{rol}</span>
+        # --- 1. LOGO EN LUGAR DEL NOMBRE ---
+        logo_b64, logo_mime = get_logo_base64()
+        
+        if logo_b64:
+            st.markdown(
+                f"""
+                <div style='display: flex; justify-content: center; align-items: center; padding: 10px 0 20px 0;'>
+                    <img src="data:{logo_mime};base64,{logo_b64}" 
+                         style='width: 150px; object-fit: contain;' 
+                         alt="Logo AgroFalini">
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+                """,
+                unsafe_allow_html=True,
+            )
 
         st.markdown("**Navegación**")
         opciones_visibles = [
