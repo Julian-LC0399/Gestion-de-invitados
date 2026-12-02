@@ -67,8 +67,8 @@ def _crear_nuevo_usuario(
                     (cedula, nombre, usuario, correo, password_hash,
                      debe_cambiar_clave, rol, cargo, activo,
                      fecha_ultimo_cambio_clave, fecha_expiracion_clave)
-                VALUES (%s, %s, %s, %s, %s, 1, %s, %s, 1,
-                        NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY))
+                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, 1,
+                        NOW(), NULL)
                 """,
                 (cedula.strip(), nombre.strip(), usuario_login.strip().lower(),
                  correo.strip().lower(), nuevo_hash, rol, cargo.strip() or None),
@@ -119,9 +119,9 @@ def _ejecutar_edicion_usuario(
                     """
                     UPDATE usuarios
                     SET cedula = %s, nombre = %s, correo = %s, rol = %s, cargo = %s,
-                        password_hash = %s, debe_cambiar_clave = 1,
+                        password_hash = %s, debe_cambiar_clave = 0,
                         fecha_ultimo_cambio_clave = NOW(),
-                        fecha_expiracion_clave = DATE_ADD(NOW(), INTERVAL 90 DAY),
+                        fecha_expiracion_clave = NULL,
                         intentos_fallidos = 0, bloqueado_hasta = NULL
                     WHERE id = %s
                     """,
@@ -379,7 +379,6 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                     st.success("✅ Mostrando usuario seleccionado")
 
             if datos_filtrados:
-                # Inyección de estilos directamente en el HTML para el iframe
                 html_lineas = [
                     """
                     <style>
@@ -499,7 +498,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                     idx_rol = roles.index(usr_sel["rol"]) if usr_sel["rol"] in roles else 0
                     e_rol = c1.selectbox("Rol:", roles, index=idx_rol)
                     e_cargo = c2.text_input("Cargo:", value=usr_sel.get("cargo") or "")
-                    e_clave = c1.text_input("Nueva contraseña (opcional, forzará cambio en próximo login):", type="password")
+                    e_clave = c1.text_input("Nueva contraseña (opcional):", type="password")
                     justificacion = c2.text_input("Justificación del cambio:")
 
                     col_btn1, col_btn2 = st.columns(2)

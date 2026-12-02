@@ -31,7 +31,6 @@ def get_logo_base64() -> tuple[str | None, str | None]:
       2. logo.jpg / logo.jpeg
       3. logo.ico
       4. favicon.ico
-    Devuelve (base64, mime) o (None, None).
     """
     logo_paths = [
         get_resource_path("logo.png"),
@@ -95,7 +94,6 @@ def bloquear_autocompletado() -> None:
         (function() {
             try {
                 const doc = window.parent.document;
-
                 const aplicar = () => {
                     doc.querySelectorAll('input').forEach(el => {
                         el.setAttribute('autocomplete', 'off');
@@ -104,9 +102,7 @@ def bloquear_autocompletado() -> None:
                         el.setAttribute('spellcheck', 'false');
                     });
                 };
-
                 aplicar();
-
                 const obs = new MutationObserver(aplicar);
                 obs.observe(doc.body, { childList: true, subtree: true });
             } catch (e) {
@@ -138,7 +134,6 @@ def registrar_evento_acceso(
     detalle: str,
     conn=None,
 ) -> None:
-    """Registra eventos de autenticación y sesión en bitacora_acceso."""
     ip_origen = obtener_ip_local()
     cerrar_conn = False
     if conn is None:
@@ -170,10 +165,7 @@ def hashear_password(password_plano: str) -> str:
 
 
 def verificar_password(password_plano: str, password_hash: str) -> bool:
-    """Solo acepta hashes bcrypt válidos; no hay fallback a texto plano."""
-    if not password_hash:
-        return False
-    if not password_hash.startswith(("$2a$", "$2b$", "$2y$")):
+    if not password_hash or not password_hash.startswith(("$2a$", "$2b$", "$2y$")):
         return False
     try:
         return bcrypt.checkpw(
@@ -261,7 +253,6 @@ def _registrar_intento_fallido(usuario: dict, usuario_login: str) -> str:
 
 
 def procesar_login(usuario_login: str, password: str) -> dict:
-    """Valida credenciales por nombre de usuario, bloqueos y estado de cuenta."""
     usuario_limpio = usuario_login.strip().lower()
     conn = get_connection()
     try:
@@ -270,7 +261,6 @@ def procesar_login(usuario_login: str, password: str) -> dict:
                 """
                 SELECT
                     id, cedula, nombre, usuario, correo, password_hash,
-                    debe_cambiar_clave, fecha_expiracion_clave,
                     intentos_fallidos, bloqueado_hasta, bloqueado_permanente,
                     rol, cargo, activo
                 FROM usuarios
@@ -317,10 +307,7 @@ def procesar_login(usuario_login: str, password: str) -> dict:
         )
         return {
             "exito": False,
-            "mensaje": (
-                f"Cuenta bloqueada temporalmente hasta "
-                f"{bloqueado_hasta.strftime('%Y-%m-%d %H:%M:%S')}."
-            ),
+            "mensaje": f"Cuenta bloqueada temporalmente hasta {bloqueado_hasta.strftime('%Y-%m-%d %H:%M:%S')}.",
         }
 
     if not usuario.get("activo"):
@@ -337,26 +324,17 @@ def procesar_login(usuario_login: str, password: str) -> dict:
         msg_fallo = _registrar_intento_fallido(usuario, usuario_limpio)
         return {"exito": False, "mensaje": msg_fallo}
 
+    # Credenciales correctas
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """
-                UPDATE usuarios
-                SET intentos_fallidos = 0,
-                    bloqueado_hasta = NULL
-                WHERE id = %s
-                """,
+                "UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = %s",
                 (usuario["id"],),
             )
         conn.commit()
     finally:
         conn.close()
-
-    debe_cambiar = bool(usuario.get("debe_cambiar_clave"))
-    fecha_exp = usuario.get("fecha_expiracion_clave")
-    if fecha_exp and fecha_exp < datetime.now():
-        debe_cambiar = True
 
     permisos = obtener_permisos_por_rol(usuario["rol"])
     registrar_evento_acceso(
@@ -369,11 +347,13 @@ def procesar_login(usuario_login: str, password: str) -> dict:
 
     usuario.pop("password_hash", None)
     usuario["permisos"] = permisos
-    usuario["debe_cambiar_clave"] = debe_cambiar
+    # Forzamos a False porque ya no hay cambio obligatorio por primer ingreso ni por expiración
+    usuario["debe_cambiar_clave"] = False 
+    
     return {
         "exito": True,
         "usuario": usuario,
-        "debe_cambiar_clave": debe_cambiar,
+        "debe_cambiar_clave": False,
     }
 
 
@@ -386,11 +366,12 @@ def autenticar_usuario(usuario_login: str, password: str) -> dict | None:
 
 def cambiar_clave_usuario(
     usuario_id: int,
-    clave_actual: str,
     clave_nueva: str,
     cambiado_por: int | None = None,
 ) -> dict:
-    """Verifica clave actual, valida política, evita reutilizar claves recientes."""
+    """
+    Cambia la clave SIN pedir la anterior (flujo de "Olvidé mi contraseña").
+    """
     es_valida, msg_politica = validar_politica_clave(clave_nueva)
     if not es_valida:
         return {"exito": False, "mensaje": msg_politica}
@@ -398,22 +379,12 @@ def cambiar_clave_usuario(
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, usuario, password_hash
-                FROM usuarios
-                WHERE id = %s
-                LIMIT 1
-                """,
-                (usuario_id,),
-            )
+            cur.execute("SELECT id, usuario FROM usuarios WHERE id = %s LIMIT 1", (usuario_id,))
             user = cur.fetchone()
             if not user:
                 return {"exito": False, "mensaje": "El usuario no existe."}
 
-            if not verificar_password(clave_actual, user["password_hash"]):
-                return {"exito": False, "mensaje": "La contraseña actual es incorrecta."}
-
+            # Verificar histórico (no reutilizar las últimas 5)
             cur.execute(
                 """
                 SELECT clave_hash
@@ -441,7 +412,7 @@ def cambiar_clave_usuario(
                 SET password_hash = %s,
                     debe_cambiar_clave = 0,
                     fecha_ultimo_cambio_clave = NOW(),
-                    fecha_expiracion_clave = DATE_ADD(NOW(), INTERVAL 90 DAY),
+                    fecha_expiracion_clave = NULL,
                     intentos_fallidos = 0,
                     bloqueado_hasta = NULL
                 WHERE id = %s
@@ -463,7 +434,7 @@ def cambiar_clave_usuario(
                     (usuario_id, usuario_afectado, accion_realizada,
                      valor_anterior, valor_nuevo, comentario)
                 VALUES (%s, %s, 'CAMBIO_CLAVE',
-                        'HASH_ANTERIOR', 'HASH_ACTUALIZADO', 'Cambio de contraseña')
+                        'HASH_ANTERIOR', 'HASH_ACTUALIZADO', 'Cambio de contraseña (vía olvido)')
                 """,
                 (actor_id, user["usuario"]),
             )
@@ -492,9 +463,6 @@ def cerrar_sesion_usuario(usuario: dict | None) -> None:
 # UI DEL LOGIN
 # ==========================================================================
 def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
-    """
-    Encabezado: Logo arriba, título debajo. Todo controlado por stilles.css.
-    """
     if logo_b64:
         st.markdown(
             f"""
@@ -535,9 +503,6 @@ def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> Non
 
         with st.form("recuperacion_form", clear_on_submit=False):
             usuario = st.text_input("Usuario", key="rec_usuario")
-            clave_actual = st.text_input(
-                "Contraseña actual", type="password", key="rec_clave_actual"
-            )
             clave_nueva = st.text_input(
                 "Nueva contraseña",
                 type="password",
@@ -555,7 +520,7 @@ def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> Non
                 st.rerun()
 
             if submit_cambio:
-                if not usuario or not clave_actual or not clave_nueva:
+                if not usuario or not clave_nueva:
                     st.warning("Debe completar todos los campos.")
                 else:
                     es_valida, msg_politica = validar_politica_clave(clave_nueva)
@@ -578,7 +543,6 @@ def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> Non
                         else:
                             resultado = cambiar_clave_usuario(
                                 usuario_id=user["id"],
-                                clave_actual=clave_actual,
                                 clave_nueva=clave_nueva,
                             )
                             if not resultado.get("exito"):
@@ -620,7 +584,6 @@ def mostrar_login() -> None:
             )
             usuario = st.text_input("Usuario", key="input_user_login")
 
-            # Input de contraseña (Streamlit ya incluye el ojito nativo)
             clave = st.text_input(
                 "Contraseña",
                 type="password",
@@ -637,9 +600,7 @@ def mostrar_login() -> None:
                         st.session_state.vista_activa = "inicio"
                         st.rerun()
                     else:
-                        st.error(
-                            resultado.get("mensaje", "Credenciales incorrectas.")
-                        )
+                        st.error(resultado.get("mensaje", "Credenciales incorrectas."))
 
         col_link1, col_link2, col_link3 = st.columns([1, 2, 1])
         with col_link2:

@@ -29,37 +29,54 @@ def get_resource_path(relative_path: str) -> str:
     return os.path.join(os.path.abspath("."), relative_path)
 
 
-def get_favicon_base64() -> str:
-    try:
-        favicon_path = get_resource_path("favicon.ico")
-        if os.path.exists(favicon_path):
-            with open(favicon_path, "rb") as f:
-                return base64.b64encode(f.read()).decode()
-    except Exception as exc:
-        logging.error("Error cargando favicon: %s", exc)
+def _get_page_icon_path() -> str | None:
+    for name in ("logo.png", "logo.jpg", "logo.jpeg", "logo.ico", "favicon.ico"):
+        p = get_resource_path(name)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def get_favicon_base64() -> tuple[str, str]:
+    candidates = [
+        ("logo.png", "image/png"),
+        ("logo.jpg", "image/jpeg"),
+        ("logo.jpeg", "image/jpeg"),
+        ("logo.ico", "image/x-icon"),
+        ("favicon.ico", "image/x-icon"),
+    ]
+    for name, mime in candidates:
+        path = get_resource_path(name)
+        if os.path.exists(path):
+            try:
+                with open(path, "rb") as f:
+                    return base64.b64encode(f.read()).decode(), mime
+            except Exception as exc:
+                logging.error("Error cargando %s: %s", name, exc)
 
     svg_icon = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-        <rect width="100" height="100" rx="16" fill="#003366"/>
-        <text x="50" y="64" font-size="44" font-weight="bold" text-anchor="middle" fill="#ffffff">R</text>
-        <text x="50" y="88" font-size="13" text-anchor="middle" fill="#bae6fd">RECURSOS</text>
+        <rect width="100" height="100" rx="16" fill="#0D47A1"/>
+        <text x="50" y="64" font-size="44" font-weight="bold" text-anchor="middle" fill="#ffffff">F</text>
+        <text x="50" y="88" font-size="13" text-anchor="middle" fill="#bae6fd">FIESTAS</text>
     </svg>"""
-    return base64.b64encode(svg_icon.encode("utf-8")).decode()
+    return base64.b64encode(svg_icon.encode("utf-8")).decode(), "image/svg+xml"
 
 
 # === 4. CONFIGURACIÓN DE PÁGINA Y ESTILOS ===
-favicon_path = get_resource_path("favicon.ico")
+_page_icon = _get_page_icon_path()
+
 st.set_page_config(
-    page_title="RECURSOS - Control y Asignación",
-    page_icon=favicon_path if os.path.exists(favicon_path) else "📦",
+    page_title="Sistema de Gestión de Fiestas",
+    page_icon=_page_icon if _page_icon else "🎉",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-favicon_b64 = get_favicon_base64()
+favicon_b64, favicon_mime = get_favicon_base64()
 st.markdown(
     f"""
-    <link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,{favicon_b64}"/>
-    <link rel="shortcut icon" type="image/x-icon" href="data:image/x-icon;base64,{favicon_b64}"/>
+    <link rel="icon" type="{favicon_mime}" href="data:{favicon_mime};base64,{favicon_b64}"/>
+    <link rel="shortcut icon" type="{favicon_mime}" href="data:{favicon_mime};base64,{favicon_b64}"/>
     """,
     unsafe_allow_html=True,
 )
@@ -189,11 +206,7 @@ def main() -> None:
         auth.mostrar_login()
         return
 
-    if usuario.get("debe_cambiar_clave"):
-        st.warning("Por política de seguridad debes actualizar tu contraseña antes de continuar.")
-        st.session_state["modo_recuperacion"] = True
-        auth.mostrar_login()
-        return
+    # NOTA: Se ha eliminado el bloqueo por "debe_cambiar_clave"
 
     vista_actual = renderizar_menu(usuario)
     if not vista_actual:

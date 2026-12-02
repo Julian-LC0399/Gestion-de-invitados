@@ -2,7 +2,14 @@ from datetime import datetime
 import streamlit as st
 import streamlit.components.v1 as components
 from db import get_connection
-from productos import listar_productos, _cb_limpiar_asig_p2
+from productos import listar_productos
+
+
+def _cb_limpiar_asig_p2() -> None:
+    """Restablece filtros y acciones activas del módulo de asignaciones."""
+    st.session_state.filtro_asig_recursos = "-- Seleccione una Asignación --"
+    st.session_state.filtro_asig_aplicado = False
+    st.session_state.accion_asignaciones = None
 
 
 # ==========================================================================
@@ -43,7 +50,10 @@ def listar_asignaciones(filtro_usuario_id: int | None = None) -> list[dict]:
                 LEFT JOIN usuarios adm ON adm.id = a.asignado_por
             """
             if filtro_usuario_id is not None:
-                cur.execute(base_sql + " WHERE a.usuario_id = %s ORDER BY a.fecha_asignacion DESC, a.id DESC", (filtro_usuario_id,))
+                cur.execute(
+                    base_sql + " WHERE a.usuario_id = %s ORDER BY a.fecha_asignacion DESC, a.id DESC",
+                    (filtro_usuario_id,),
+                )
             else:
                 cur.execute(base_sql + " ORDER BY a.fecha_asignacion DESC, a.id DESC")
             return cur.fetchall()

@@ -1,24 +1,7 @@
 /* ==========================================================
    SISTEMA DE GESTIÓN DE FIESTAS
    AGROFALINI CORP - PUERTO ORDAZ
-   ==========================================================
-   
-   PALETA OFICIAL - AGROFALINI CORP
-   ----------------------------------------------------------
-   Colores corporativos:
-   - Amarillo:  #FFC107 (acento, badges, divider)
-   - Azul:      #0D47A1 (primario, títulos, botones)
-   - Naranja:   #E65100 (secundario, hover, énfasis)
-   
-   Derivados:
-   - Azul oscuro:   #0A2E6E
-   - Azul claro:    #E3F2FD
-   - Naranja claro: #FFF3E0
-   - Amarillo claro:#FFF8E1
-   - Fondo:         #F5F7FA / #EEF2F7
-   - Texto:         #1A2332
    ========================================================== */
-
 
 /* ==========================================================
    1. OCULTAR ELEMENTOS BASE DE STREAMLIT (Y BARRA SUPERIOR)
@@ -41,7 +24,6 @@ div[data-testid="stStatusWidget"],
     max-width: 1200px;
 }
 
-
 /* ==========================================================
    2. ESTILO GENERAL DE LA APLICACIÓN
    ========================================================== */
@@ -50,7 +32,6 @@ div[data-testid="stStatusWidget"],
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     color: #1A2332;
 }
-
 
 /* ==========================================================
    3. ESTILOS DE LOGIN
@@ -104,12 +85,18 @@ div[data-testid="stStatusWidget"],
     margin: 0;
 }
 
+/* 1) Raya multicolor oculta */
 .login-gradient-bar {
-    width: 60%;
-    height: 3px;
-    background: linear-gradient(90deg, #0D47A1, #FFC107, #E65100);
-    margin: 12px auto 0 auto;
-    border-radius: 2px;
+    display: none !important;
+}
+
+/* 2) Quitar cuadro blanco superior encima del logo */
+div[data-testid="stVerticalBlock"]:has(> div > div > .login-container) > div:first-child:not(:has(.login-container)),
+div[data-testid="stVerticalBlock"]:has(> div > .login-container) > div:first-child:not(:has(.login-container)) {
+    display: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
 
 .login-form-title {
@@ -124,7 +111,6 @@ div[data-testid="stStatusWidget"],
     font-size: 12px;
     margin-top: 50px;
 }
-
 
 /* ==========================================================
    4. FORMULARIOS E INPUTS
@@ -153,6 +139,12 @@ div[data-testid="stNumberInput"] input {
     color: #1A2332 !important;
     padding: 0.58rem 0.78rem !important;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+/* 3) Quitar SOLO el botón/ojo de contraseña */
+div[data-testid="stTextInput"] button {
+    display: none !important;
+    visibility: hidden !important;
 }
 
 div[data-testid="stTextInput"] input:focus,
@@ -201,7 +193,6 @@ div[data-testid="stFormSubmitButton"] > button:active {
     color: #E65100 !important;
 }
 
-
 /* ==========================================================
    5. TARJETAS, ENCABEZADOS INTERNOS Y SIDEBAR
    ========================================================== */
@@ -241,12 +232,9 @@ section[data-testid="stSidebar"] {
     border-right: 1px solid #E2E8F0;
 }
 
-
 /* ==========================================================
    6. MÓDULOS INTERNOS (PRODUCTOS, GESTIÓN, INICIO)
    ========================================================== */
-
-/* Títulos de módulos y textos de operador */
 .modulo-titulo-principal {
     color: #0D47A1 !important;
     font-weight: 700;
@@ -266,7 +254,6 @@ section[data-testid="stSidebar"] {
     font-weight: 700;
 }
 
-/* Botones dentro de los módulos (Sobrescribe el estilo global) */
 .modulo-recursos div.stButton > button,
 .modulo-recursos div[data-testid="stFormSubmitButton"] > button {
     background: linear-gradient(180deg, #0D47A1 0%, #0A2E6E 100%) !important;
@@ -299,7 +286,6 @@ section[data-testid="stSidebar"] {
     color: #FFC107 !important;
 }
 
-/* Estilos unificados para las tablas HTML (Productos, Usuarios, Asignaciones) */
 .tabla-recursos {
     width: 100%;
     border-collapse: collapse;
@@ -329,7 +315,6 @@ section[data-testid="stSidebar"] {
     background-color: #F5F9FF;
 }
 
-/* Clases de utilidad para textos en tablas HTML */
 .text-success { color: #047857; font-weight: bold; }
 .text-danger { color: #b91c1c; font-weight: bold; }
 .text-warning { color: #b45309; font-weight: bold; }
