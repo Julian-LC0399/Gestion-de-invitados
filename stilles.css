@@ -37,13 +37,12 @@ div[data-testid="stStatusWidget"],
    3. ESTILOS DE LOGIN
    ========================================================== */
 .login-container {
-    background-color: #ffffff;
-    border: 1px solid #D6E0EE;
-    border-radius: 16px;
-    padding: 1.75rem 2rem 1.5rem 2rem;
-    margin-top: 0px !important;
-    box-shadow: 0 14px 30px -8px rgba(13, 71, 161, 0.15),
-                0 4px 12px -4px rgba(26, 35, 50, 0.08);
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin-top: 0 !important;
+    box-shadow: none !important;
 }
 
 .login-logo {
@@ -90,15 +89,6 @@ div[data-testid="stStatusWidget"],
     display: none !important;
 }
 
-/* 2) Quitar cuadro blanco superior encima del logo */
-div[data-testid="stVerticalBlock"]:has(> div > div > .login-container) > div:first-child:not(:has(.login-container)),
-div[data-testid="stVerticalBlock"]:has(> div > .login-container) > div:first-child:not(:has(.login-container)) {
-    display: none !important;
-    height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
 .login-form-title {
     color: #0D47A1;
     font-weight: bold;
@@ -141,7 +131,7 @@ div[data-testid="stNumberInput"] input {
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
-/* 3) Quitar SOLO el botón/ojo de contraseña */
+/* 2) Quitar SOLO el botón/ojo de contraseña */
 div[data-testid="stTextInput"] button {
     display: none !important;
     visibility: hidden !important;

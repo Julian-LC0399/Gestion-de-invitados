@@ -347,7 +347,6 @@ def procesar_login(usuario_login: str, password: str) -> dict:
 
     usuario.pop("password_hash", None)
     usuario["permisos"] = permisos
-    # Forzamos a False porque ya no hay cambio obligatorio por primer ingreso ni por expiración
     usuario["debe_cambiar_clave"] = False 
     
     return {
@@ -460,14 +459,33 @@ def cerrar_sesion_usuario(usuario: dict | None) -> None:
 
 
 # ==========================================================================
-# UI DEL LOGIN
+# UI DEL LOGIN (ESTILOS EXACTOS DE "auth 2.py")
 # ==========================================================================
 def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
+    """Dibuja el encabezado corporativo con el estilo SIMPOL."""
     if logo_b64:
         st.markdown(
             f"""
-            <div class='login-logo'>
-                <img src="data:{logo_mime};base64,{logo_b64}" alt="Logo AgroFalini">
+            <div style='text-align: center; padding: 10px 0 5px 0;'>
+                <div style='display: flex; align-items: center; justify-content: center; gap: 15px;'>
+                    <img src="data:{logo_mime};base64,{logo_b64}" 
+                         style='width: 60px; height: 60px; object-fit: contain;' 
+                         alt="AgroFalini Logo">
+                    <h1 style='color: #003366; font-size: 52px; font-weight: 900; margin: 0; letter-spacing: 2px;'>
+                        FIESTAS
+                    </h1>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            """
+            <div style='text-align: center; padding: 10px 0 5px 0;'>
+                <h1 style='color: #003366; font-size: 52px; font-weight: 900; margin-bottom: 5px; letter-spacing: 2px;'>
+                    FIESTAS
+                </h1>
             </div>
             """,
             unsafe_allow_html=True,
@@ -475,16 +493,22 @@ def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
 
     st.markdown(
         """
-        <div class='login-main-title'>
-            <h1>Sistema de Gestión<br>de Fiestas</h1>
-        </div>
-        <div class='login-subtitle-container'>
-            <h3>Control y Administración de Eventos</h3>
-            <div class='login-gradient-bar'></div>
+        <div style='text-align: center; padding: 0 0 15px 0;'>
+            <h3 style='color: #1a5276; font-size: 22px; font-weight: 600; margin: 0; 
+                       background: linear-gradient(90deg, #003366, #1a6b8a);
+                       -webkit-background-clip: text;
+                       -webkit-text-fill-color: transparent;
+                       letter-spacing: 1px;'>
+                Sistema de Gestión de Fiestas
+            </h3>
+            <div style='width: 60%; height: 3px; background: linear-gradient(90deg, #003366, #3498db); 
+                        margin: 8px auto 0 auto; border-radius: 2px;'>
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+    st.write("---")
 
 
 def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> None:
@@ -497,7 +521,7 @@ def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> Non
         _encabezado_login(logo_b64, logo_mime)
 
         st.markdown(
-            "<p class='login-form-title'>Restablecer Contraseña</p>",
+            "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Restablecer Contraseña</p>",
             unsafe_allow_html=True,
         )
 
@@ -573,13 +597,11 @@ def mostrar_login() -> None:
     with col2:
         st.markdown('<div class="login-container">', unsafe_allow_html=True)
 
-        # 1) Logo + título + subtítulo
         _encabezado_login(logo_b64, logo_mime)
 
-        # 2) Formulario de login
         with st.form("login_form", clear_on_submit=False):
             st.markdown(
-                "<p class='login-form-title'>Acceso al Sistema</p>",
+                "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Acceso al Sistema</p>",
                 unsafe_allow_html=True,
             )
             usuario = st.text_input("Usuario", key="input_user_login")
@@ -617,8 +639,8 @@ def mostrar_login() -> None:
     # Footer
     st.markdown(
         """
-        <div class='login-footer'>
-            2026 Sistema de Gestión de Fiestas | AgroFalini Corp
+        <div style='text-align: center; color: #999; font-size: 12px; margin-top: 50px;'>
+            2026 AgroFalini Corp | Sistema de Gestión de Fiestas
         </div>
         """,
         unsafe_allow_html=True,
