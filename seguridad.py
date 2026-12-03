@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 import streamlit as st
+import streamlit.components.v1 as components
 from db import get_connection
 
 
@@ -21,50 +22,7 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
         return
 
     st.markdown(
-        """
-        <style>
-            .info-analista-auditoria {
-                color: #334155;
-                font-size: 19px;
-                font-weight: 500;
-                margin-bottom: 14px;
-                margin-top: 4px;
-                padding: 4px 0;
-            }
-            .info-analista-auditoria span {
-                color: #064e3b;
-                font-weight: 700;
-            }
-            .modulo-seguridad div.stButton > button {
-                background: #064e3b !important;
-                color: #ffffff !important;
-                border: 1px solid #064e3b !important;
-                border-radius: 0px !important;
-                font-weight: 700 !important;
-                text-transform: uppercase !important;
-                height: 40px !important;
-                letter-spacing: 0.03em;
-                transition: 0.25s ease;
-            }
-            .modulo-seguridad div.stButton > button p {
-                color: #ffffff !important;
-                font-weight: 700 !important;
-            }
-            .modulo-seguridad div.stButton > button:hover {
-                background: #022c22 !important;
-                border: 1px solid #f59e0b !important;
-                color: #fcd34d !important;
-            }
-            .modulo-seguridad div.stButton > button:hover p {
-                color: #fcd34d !important;
-            }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        "<h2 style='color: #064e3b; font-family: sans-serif; margin-bottom: 0.25rem;'>🕵️ Control de Accesos y Auditoría</h2>",
+        '<h2 class="modulo-titulo-principal">🕵️ Control de Accesos y Auditoría</h2>',
         unsafe_allow_html=True,
     )
 
@@ -81,44 +39,25 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
     )
 
     st.markdown("---")
-    st.markdown('<div class="modulo-seguridad">', unsafe_allow_html=True)
+    st.markdown('<div class="modulo-recursos">', unsafe_allow_html=True)
 
     tab_accesos, tab_cambios = st.tabs(
         ["📊 Bitácora de Accesos", "📋 Histórico de Usuarios"]
     )
 
+    # El CSS interno para el iframe (necesario porque Streamlit aísla los HTML)
     estilo_tabla_unificado = """
     <style>
-        .tabla-recursos-aud { width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; }
-        .tabla-recursos-aud th {
-            background-color: #064e3b !important;
-            color: #FFFFFF !important;
-            font-weight: bold !important;
-            text-align: center !important;
-            padding: 12px 10px;
-            border: 1px solid #dee2e6 !important;
-            font-size: 13px;
-            text-transform: uppercase;
-        }
-        .tabla-recursos-aud td {
-            color: #0f172a !important;
-            border: 1px solid #dee2e6 !important;
-            padding: 10px;
-            text-align: left;
-            font-size: 13px;
-        }
-        .tabla-recursos-aud tr:nth-child(even) { background-color: #f8faf9; }
-        .badge-evento {
-            background-color: #fef3c7;
-            color: #92400e;
-            border: 1px solid #fde68a;
-            padding: 2px 10px;
-            border-radius: 12px;
-            font-weight: bold;
-            font-size: 11px;
-            display: inline-block;
-        }
-        .usuario-nombre { font-weight: 700; color: #064e3b; }
+        body { margin: 0; padding: 0; background-color: transparent; }
+        .tabla-recursos-aud { width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Arial, sans-serif; }
+        .tabla-recursos-aud th { background-color: #0D47A1 !important; color: #FFFFFF !important; font-weight: bold; text-align: center; padding: 10px; border: 1px solid #dee2e6; font-size: 13px; text-transform: uppercase; }
+        .tabla-recursos-aud td { color: #1A2332; border: 1px solid #dee2e6; padding: 10px; text-align: left; font-size: 13px; }
+        .tabla-recursos-aud tr:nth-child(even) { background-color: #F5F9FF; }
+        .badge-evento { background-color: #FFF8E1; color: #E65100; border: 1px solid #FFC107; padding: 2px 10px; border-radius: 12px; font-weight: bold; font-size: 11px; display: inline-block; }
+        .usuario-nombre { font-weight: 700; color: #0D47A1; }
+        .text-success { color: #047857; font-weight: bold; }
+        .text-danger { color: #b91c1c; font-weight: bold; }
+        code { background-color: rgba(0,0,0,0.05); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
     </style>
     """
 
@@ -251,11 +190,11 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
                 titulo_usr = "Todos los Usuarios" if mostrar_todos else usr_sel
                 st.markdown(
                     f"""
-                    <div style="background-color: #f1f5f9; padding: 12px 18px; border-radius: 6px; margin-bottom: 18px; border: 1px solid #e2e8f0;">
-                        <span style="color: #475569; font-size: 13px; font-weight: 600;">📊 REGISTROS ENCONTRADOS:</span>
-                        <span style="color: #064e3b; font-size: 18px; font-weight: 700; margin-left: 8px;">{total_reg}</span>
-                        <span style="color: #64748b; font-size: 12px; margin-left: 15px;">👤 {titulo_usr}</span>
-                        <span style="color: #64748b; font-size: 12px; margin-left: 15px;">📅 {f_desde.strftime('%d/%m/%Y')} - {f_hasta.strftime('%d/%m/%Y')}</span>
+                    <div class="caja-estadistica">
+                        <span class="label">📊 REGISTROS ENCONTRADOS:</span>
+                        <span class="numero">{total_reg}</span>
+                        <span class="detalle">👤 {titulo_usr}</span>
+                        <span class="detalle">📅 {f_desde.strftime('%d/%m/%Y')} - {f_hasta.strftime('%d/%m/%Y')}</span>
                     </div>
                     """,
                     unsafe_allow_html=True,
@@ -306,7 +245,7 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
                         )
 
                     html_lineas.append("</tbody></table>")
-                    st.components.v1.html(
+                    components.html(
                         "".join(html_lineas),
                         height=max(180, len(logs) * 44 + 65),
                         scrolling=True,
@@ -320,7 +259,7 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
     # ======================================================================
     with tab_cambios:
         st.markdown(
-            "<p style='color: #475569; font-size: 14px;'>Trazabilidad de altas, ediciones, cambios de estatus y eliminaciones sobre cuentas de usuario.</p>",
+            "<p style='color: #4A5A72; font-size: 14px;'>Trazabilidad de altas, ediciones, cambios de estatus y eliminaciones sobre cuentas de usuario.</p>",
             unsafe_allow_html=True,
         )
 
@@ -439,11 +378,11 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
                 titulo_h = "Todos los Usuarios" if mostrar_todos_hist else usr_hist
                 st.markdown(
                     f"""
-                    <div style="background-color: #f1f5f9; padding: 12px 18px; border-radius: 6px; margin-bottom: 18px; border: 1px solid #e2e8f0;">
-                        <span style="color: #475569; font-size: 13px; font-weight: 600;">📊 EVENTOS ENCONTRADOS:</span>
-                        <span style="color: #064e3b; font-size: 18px; font-weight: 700; margin-left: 8px;">{total_h}</span>
-                        <span style="color: #64748b; font-size: 12px; margin-left: 15px;">👤 {titulo_h}</span>
-                        <span style="color: #64748b; font-size: 12px; margin-left: 15px;">📅 {fh_desde.strftime('%d/%m/%Y')} - {fh_hasta.strftime('%d/%m/%Y')}</span>
+                    <div class="caja-estadistica">
+                        <span class="label">📊 EVENTOS ENCONTRADOS:</span>
+                        <span class="numero">{total_h}</span>
+                        <span class="detalle">👤 {titulo_h}</span>
+                        <span class="detalle">📅 {fh_desde.strftime('%d/%m/%Y')} - {fh_hasta.strftime('%d/%m/%Y')}</span>
                     </div>
                     """,
                     unsafe_allow_html=True,
@@ -492,7 +431,7 @@ def mostrar_seguridad(usuario_actual: dict | None = None) -> None:
                         )
 
                     html_hist.append("</tbody></table>")
-                    st.components.v1.html(
+                    components.html(
                         "".join(html_hist),
                         height=max(180, len(eventos_hist) * 44 + 65),
                         scrolling=True,

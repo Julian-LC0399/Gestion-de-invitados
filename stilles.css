@@ -308,3 +308,97 @@ section[data-testid="stSidebar"] {
 .text-success { color: #047857; font-weight: bold; }
 .text-danger { color: #b91c1c; font-weight: bold; }
 .text-warning { color: #b45309; font-weight: bold; }
+
+/* ==========================================================
+   7. MÓDULO DE SEGURIDAD Y AUDITORÍA
+   ========================================================== */
+
+/* Texto del analista */
+.info-analista-auditoria {
+    color: #4A5A72 !important;
+    font-size: 18px;
+    font-weight: 500;
+    margin-bottom: 14px;
+    margin-top: 2px;
+    padding: 4px 0;
+}
+
+.info-analista-auditoria span {
+    color: #0D47A1 !important;
+    font-weight: 700;
+}
+
+/* Estilos unificados de la tabla para el iframe */
+.tabla-recursos-aud {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+.tabla-recursos-aud th {
+    background-color: #0D47A1 !important;
+    color: #FFFFFF !important;
+    font-weight: bold !important;
+    text-align: center !important;
+    padding: 10px;
+    border: 1px solid #dee2e6 !important;
+    font-size: 13px;
+    text-transform: uppercase;
+}
+
+.tabla-recursos-aud td {
+    color: #1A2332 !important;
+    border: 1px solid #dee2e6 !important;
+    padding: 10px;
+    text-align: left;
+    font-size: 13px;
+}
+
+.tabla-recursos-aud tr:nth-child(even) {
+    background-color: #F5F9FF;
+}
+
+/* Etiquetas y textos dentro de la tabla */
+.badge-evento {
+    background-color: #FFF8E1;
+    color: #E65100;
+    border: 1px solid #FFC107;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-weight: bold;
+    font-size: 11px;
+    display: inline-block;
+}
+
+.usuario-nombre {
+    font-weight: 700;
+    color: #0D47A1;
+}
+
+/* Contenedor del bloque de estadísticas (los cuadros grises) */
+.caja-estadistica {
+    background-color: #F5F9FF;
+    padding: 12px 18px;
+    border-radius: 6px;
+    margin-bottom: 18px;
+    border: 1px solid #C5D4E8;
+}
+
+.caja-estadistica .label {
+    color: #4A5A72;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.caja-estadistica .numero {
+    color: #0D47A1;
+    font-size: 18px;
+    font-weight: 700;
+    margin-left: 8px;
+}
+
+.caja-estadistica .detalle {
+    color: #64748B;
+    font-size: 12px;
+    margin-left: 15px;
+}
