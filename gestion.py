@@ -1,7 +1,10 @@
 import re
 import bcrypt
 import streamlit as st
+import pymysql
+import streamlit.components.v1 as components
 from db import get_connection, registrar_auditoria_usuario
+from auth import validar_politica_clave
 
 
 # ==========================================================================
@@ -29,45 +32,56 @@ def _cb_limpiar_p2() -> None:
     st.session_state.filtro_aplicado_p2 = False
 
 
+def _mensaje_error_integridad(exc: Exception) -> str:
+    texto = str(exc)
+    if "Duplicate entry" in texto:
+        if "cedula" in texto:
+            return "❌ Ya existe un usuario con esa cédula."
+        if "usuario" in texto:
+            return "❌ Ya existe un usuario con ese login."
+        if "correo" in texto:
+            return "❌ Ya existe un usuario con ese correo."
+        return "❌ Ya existe un registro con esos datos (cédula, usuario o correo duplicado)."
+    if "foreign key constraint" in texto.lower():
+        return (
+            "❌ No se puede completar la operación porque el usuario tiene registros "
+            "relacionados (asignaciones, históricos, etc.). Puedes suspenderlo en lugar de eliminarlo."
+        )
+    return f"❌ {texto}"
+
+
 # ==========================================================================
 # OPERACIONES DE BASE DE DATOS (ESQUEMA RECURSOS)
 # ==========================================================================
 def _crear_nuevo_usuario(
-    cedula: str,
-    nombre: str,
-    usuario_login: str,
-    correo: str,
-    password_plano: str,
-    rol: str,
-    cargo: str,
-    ejecutor_id: int | None,
+    cedula: str, nombre: str, usuario_login: str, correo: str,
+    password_plano: str, rol: str, cargo: str, ejecutor_id: int | None,
 ) -> None:
     conn = get_connection()
     try:
+        nuevo_hash = _hash_password(password_plano)
         with conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO usuarios
-                    (cedula, nombre, usuario, correo, password_hash, debe_cambiar_clave, rol, cargo, activo)
-                VALUES (%s, %s, %s, %s, %s, 1, %s, %s, 1)
+                    (cedula, nombre, usuario, correo, password_hash,
+                     debe_cambiar_clave, rol, cargo, activo,
+                     fecha_ultimo_cambio_clave, fecha_expiracion_clave)
+                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, 1,
+                        NOW(), NULL)
                 """,
-                (
-                    cedula.strip(),
-                    nombre.strip(),
-                    usuario_login.strip().lower(),
-                    correo.strip().lower(),
-                    _hash_password(password_plano),
-                    rol,
-                    cargo.strip() or None,
-                ),
+                (cedula.strip(), nombre.strip(), usuario_login.strip().lower(),
+                 correo.strip().lower(), nuevo_hash, rol, cargo.strip() or None),
+            )
+            nuevo_id = cur.lastrowid
+            cur.execute(
+                "INSERT INTO historico_claves (usuario_id, clave_hash, cambiado_por) VALUES (%s, %s, %s)",
+                (nuevo_id, nuevo_hash, ejecutor_id),
             )
         conn.commit()
         registrar_auditoria_usuario(
-            usuario_id=ejecutor_id,
-            usuario_afectado=usuario_login.strip().lower(),
-            accion="REGISTRO",
-            valor_anterior="N/A",
-            valor_nuevo=f"ROL:{rol}",
+            usuario_id=ejecutor_id, usuario_afectado=usuario_login.strip().lower(),
+            accion="REGISTRO", valor_anterior="N/A", valor_nuevo=f"ROL:{rol}",
             comentario="Alta de usuario en módulo Gestión de Usuarios",
         )
         st.success("✅ Usuario registrado exitosamente.")
@@ -76,6 +90,9 @@ def _crear_nuevo_usuario(
         st.session_state.filtro_aplicado_p1 = True
         st.session_state.accion_usuarios = None
         st.rerun()
+    except pymysql.err.IntegrityError as exc:
+        conn.rollback()
+        st.error(_mensaje_error_integridad(exc))
     except Exception as exc:
         conn.rollback()
         st.error(f"❌ No se pudo registrar el usuario: {exc}")
@@ -84,65 +101,50 @@ def _crear_nuevo_usuario(
 
 
 def _ejecutar_edicion_usuario(
-    usr_sel: dict,
-    nueva_cedula: str,
-    nuevo_nombre: str,
-    nuevo_correo: str,
-    nuevo_rol: str,
-    nuevo_cargo: str,
-    nueva_clave: str,
-    ejecutor_id: int | None,
-    justificacion: str,
+    usr_sel: dict, nueva_cedula: str, nuevo_nombre: str, nuevo_correo: str,
+    nuevo_rol: str, nuevo_cargo: str, nueva_clave: str,
+    ejecutor_id: int | None, justificacion: str,
 ) -> None:
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             if nueva_clave.strip():
+                ok_pol, msg_pol = validar_politica_clave(nueva_clave)
+                if not ok_pol:
+                    conn.rollback()
+                    st.error(f"❌ {msg_pol}")
+                    return
+                nuevo_hash = _hash_password(nueva_clave)
                 cur.execute(
                     """
                     UPDATE usuarios
-                    SET cedula = %s,
-                        nombre = %s,
-                        correo = %s,
-                        rol = %s,
-                        cargo = %s,
-                        password_hash = %s
+                    SET cedula = %s, nombre = %s, correo = %s, rol = %s, cargo = %s,
+                        password_hash = %s, debe_cambiar_clave = 0,
+                        fecha_ultimo_cambio_clave = NOW(),
+                        fecha_expiracion_clave = NULL,
+                        intentos_fallidos = 0, bloqueado_hasta = NULL
                     WHERE id = %s
                     """,
-                    (
-                        nueva_cedula.strip(),
-                        nuevo_nombre.strip(),
-                        nuevo_correo.strip().lower(),
-                        nuevo_rol,
-                        nuevo_cargo.strip() or None,
-                        _hash_password(nueva_clave),
-                        usr_sel["id"],
-                    ),
+                    (nueva_cedula.strip(), nuevo_nombre.strip(), nuevo_correo.strip().lower(),
+                     nuevo_rol, nuevo_cargo.strip() or None, nuevo_hash, usr_sel["id"]),
+                )
+                cur.execute(
+                    "INSERT INTO historico_claves (usuario_id, clave_hash, cambiado_por) VALUES (%s, %s, %s)",
+                    (usr_sel["id"], nuevo_hash, ejecutor_id),
                 )
             else:
                 cur.execute(
                     """
                     UPDATE usuarios
-                    SET cedula = %s,
-                        nombre = %s,
-                        correo = %s,
-                        rol = %s,
-                        cargo = %s
+                    SET cedula = %s, nombre = %s, correo = %s, rol = %s, cargo = %s
                     WHERE id = %s
                     """,
-                    (
-                        nueva_cedula.strip(),
-                        nuevo_nombre.strip(),
-                        nuevo_correo.strip().lower(),
-                        nuevo_rol,
-                        nuevo_cargo.strip() or None,
-                        usr_sel["id"],
-                    ),
+                    (nueva_cedula.strip(), nuevo_nombre.strip(), nuevo_correo.strip().lower(),
+                     nuevo_rol, nuevo_cargo.strip() or None, usr_sel["id"]),
                 )
         conn.commit()
         registrar_auditoria_usuario(
-            usuario_id=ejecutor_id,
-            usuario_afectado=usr_sel["usuario"],
+            usuario_id=ejecutor_id, usuario_afectado=usr_sel["usuario"],
             accion="MOD_DATOS",
             valor_anterior=f"{usr_sel['nombre']} | {usr_sel['rol']} | {usr_sel.get('cargo') or 'Sin cargo'}",
             valor_nuevo=f"{nuevo_nombre.strip()} | {nuevo_rol} | {nuevo_cargo.strip() or 'Sin cargo'}",
@@ -154,6 +156,9 @@ def _ejecutar_edicion_usuario(
         st.session_state.filtro_aplicado_p1 = True
         st.session_state.accion_usuarios = None
         st.rerun()
+    except pymysql.err.IntegrityError as exc:
+        conn.rollback()
+        st.error(_mensaje_error_integridad(exc))
     except Exception as exc:
         conn.rollback()
         st.error(f"❌ Error al actualizar el usuario: {exc}")
@@ -162,34 +167,44 @@ def _ejecutar_edicion_usuario(
 
 
 def _ejecutar_cambio_estatus(
-    usr_sel: dict,
-    accion_estatus: str,
-    ejecutor_id: int | None,
-    ejecutor_login: str,
-    justificacion: str,
+    usr_sel: dict, accion_estatus: str, ejecutor_id: int | None,
+    ejecutor_login: str, justificacion: str,
 ) -> None:
     if str(usr_sel["usuario"]).lower() == str(ejecutor_login).lower():
         st.error("🚫 No puedes suspender o modificar el estatus de tu propio usuario.")
         return
 
-    nuevo_activo = 1 if accion_estatus == "Activar" else 0
+    if accion_estatus == "Activar":
+        nuevo_activo, reset_bloqueo = 1, False
+    elif accion_estatus == "Suspender":
+        nuevo_activo, reset_bloqueo = 0, False
+    elif accion_estatus == "Desbloquear":
+        nuevo_activo, reset_bloqueo = 1, True
+    else:
+        st.error("❌ Acción de estatus no válida.")
+        return
+
     val_ant = "ACTIVO" if int(usr_sel["activo"]) == 1 else "SUSPENDIDO"
+    if usr_sel.get("bloqueado_permanente"):
+        val_ant = "BLOQUEADO PERMANENTE"
     val_nue = "ACTIVO" if nuevo_activo == 1 else "SUSPENDIDO"
 
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE usuarios SET activo = %s WHERE id = %s",
-                (nuevo_activo, usr_sel["id"]),
-            )
+            if reset_bloqueo:
+                cur.execute(
+                    """
+                    UPDATE usuarios
+                    SET activo = 1, bloqueado_permanente = 0, bloqueado_hasta = NULL, intentos_fallidos = 0
+                    WHERE id = %s
+                    """, (usr_sel["id"],))
+            else:
+                cur.execute("UPDATE usuarios SET activo = %s WHERE id = %s", (nuevo_activo, usr_sel["id"]))
         conn.commit()
         registrar_auditoria_usuario(
-            usuario_id=ejecutor_id,
-            usuario_afectado=usr_sel["usuario"],
-            accion="MOD_ESTADO",
-            valor_anterior=val_ant,
-            valor_nuevo=val_nue,
+            usuario_id=ejecutor_id, usuario_afectado=usr_sel["usuario"],
+            accion="MOD_ESTADO", valor_anterior=val_ant, valor_nuevo=val_nue,
             comentario=justificacion.strip(),
         )
         st.success(f"✅ Estatus de {usr_sel['usuario']} actualizado a {val_nue}.")
@@ -206,10 +221,7 @@ def _ejecutar_cambio_estatus(
 
 
 def _ejecutar_eliminacion_usuario(
-    usr_sel: dict,
-    ejecutor_id: int | None,
-    ejecutor_login: str,
-    justificacion: str,
+    usr_sel: dict, ejecutor_id: int | None, ejecutor_login: str, justificacion: str,
 ) -> None:
     if str(usr_sel["usuario"]).lower() == str(ejecutor_login).lower():
         st.error("🚫 No puedes eliminar tu propio usuario mientras tienes sesión activa.")
@@ -221,22 +233,19 @@ def _ejecutar_eliminacion_usuario(
             cur.execute("DELETE FROM usuarios WHERE id = %s", (usr_sel["id"],))
         conn.commit()
         registrar_auditoria_usuario(
-            usuario_id=ejecutor_id,
-            usuario_afectado=usr_sel["usuario"],
-            accion="ELIMINACION",
-            valor_anterior=f"{usr_sel['cedula']} - {usr_sel['nombre']}",
-            valor_nuevo="ELIMINADO",
-            comentario=justificacion.strip(),
+            usuario_id=ejecutor_id, usuario_afectado=usr_sel["usuario"],
+            accion="ELIMINACION", valor_anterior=f"{usr_sel['cedula']} - {usr_sel['nombre']}",
+            valor_nuevo="ELIMINADO", comentario=justificacion.strip(),
         )
         st.success(f"✅ Usuario {usr_sel['usuario']} eliminado correctamente.")
         _cb_limpiar_p1()
         st.rerun()
+    except pymysql.err.IntegrityError as exc:
+        conn.rollback()
+        st.error(_mensaje_error_integridad(exc))
     except Exception as exc:
         conn.rollback()
-        st.error(
-            f"❌ No se pudo eliminar el usuario (puede tener asignaciones registradas). "
-            f"Puedes suspenderlo desde 'Alterar Estatus'. Detalle: {exc}"
-        )
+        st.error(f"❌ No se pudo eliminar el usuario: {exc}")
     finally:
         conn.close()
 
@@ -249,13 +258,12 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
     user_id = usr_ctx.get("id")
     user_login = usr_ctx.get("usuario", "Sistema")
     cargo_actual = usr_ctx.get("cargo") or "Administrador"
-    rol_actual = str(usr_ctx.get("rol", "")).strip().upper()
+    permisos = usr_ctx.get("permisos", [])
 
-    if "ADMIN" not in rol_actual and "SEGURIDAD" not in rol_actual:
-        st.error("🚫 Acceso denegado. Se requieren permisos de Administrador o Seguridad.")
+    if "USUARIOS_GESTIONAR" not in permisos:
+        st.error("🚫 Acceso denegado. No tienes permiso para administrar usuarios.")
         return
 
-    # Inicialización de estado
     if "filtro_usuario_recursos" not in st.session_state:
         st.session_state.filtro_usuario_recursos = "-- Seleccione un Usuario --"
     if "filtro_aplicado_p1" not in st.session_state:
@@ -264,7 +272,6 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
         st.session_state.accion_usuarios = None
     if "filtro_usuario_pendiente" not in st.session_state:
         st.session_state.filtro_usuario_pendiente = None
-
     if "filtro_auditoria_usr" not in st.session_state:
         st.session_state.filtro_auditoria_usr = "-- Seleccione un Usuario --"
     if "filtro_aplicado_p2" not in st.session_state:
@@ -280,56 +287,12 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
         del st.query_params["_limpiar_p2"]
         st.rerun()
 
-    # Estilos de botones y encabezados (paleta verde bosque + ámbar sin recuadros extra)
     st.markdown(
-        """
-        <style>
-            .info-usuario-gestion {
-                color: #334155;
-                font-size: 18px;
-                font-weight: 500;
-                margin-bottom: 14px;
-                margin-top: 2px;
-            }
-            .info-usuario-gestion span {
-                color: #064e3b;
-                font-weight: 700;
-            }
-            .modulo-recursos div.stButton > button,
-            .modulo-recursos div[data-testid="stFormSubmitButton"] > button {
-                background: #064e3b !important;
-                color: #ffffff !important;
-                border: 1px solid #064e3b !important;
-                border-radius: 0px !important;
-                font-weight: 700 !important;
-                text-transform: uppercase !important;
-                height: 42px !important;
-                letter-spacing: 0.03em;
-                transition: 0.25s ease;
-            }
-            .modulo-recursos div.stButton > button p,
-            .modulo-recursos div[data-testid="stFormSubmitButton"] > button p {
-                color: #ffffff !important;
-                font-weight: 700 !important;
-            }
-            .modulo-recursos div.stButton > button:hover,
-            .modulo-recursos div[data-testid="stFormSubmitButton"] > button:hover {
-                background: #022c22 !important;
-                border: 1px solid #f59e0b !important;
-                color: #fcd34d !important;
-            }
-            .modulo-recursos div.stButton > button:hover p,
-            .modulo-recursos div[data-testid="stFormSubmitButton"] > button:hover p {
-                color: #fcd34d !important;
-            }
-        </style>
-        """,
+        '<h2 class="modulo-titulo-principal">👥 Gestión de Usuarios</h2>',
         unsafe_allow_html=True,
     )
-
-    st.markdown('<h2 style="color:#064e3b; margin-bottom: 0.25rem;">👥 Gestión de Usuarios</h2>', unsafe_allow_html=True)
     st.markdown(
-        f'<div class="info-usuario-gestion">👤 <span>Operador:</span> {cargo_actual} ({user_login})</div>',
+        f'<div class="info-producto-gestion">👤 <span>Operador:</span> {cargo_actual} ({user_login})</div>',
         unsafe_allow_html=True,
     )
 
@@ -337,9 +300,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
 
     tab1, tab2 = st.tabs(["👤 Gestión de Usuarios", "📋 Histórico de Usuarios"])
 
-    # ======================================================================
-    # PESTAÑA 1: GESTIÓN DE USUARIOS
-    # ======================================================================
+    # PESTAÑA 1
     with tab1:
         conn = None
         cursor = None
@@ -347,7 +308,11 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             conn = get_connection()
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo FROM usuarios ORDER BY nombre ASC"
+                """
+                SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo,
+                       bloqueado_permanente, intentos_fallidos, bloqueado_hasta
+                FROM usuarios ORDER BY nombre ASC
+                """
             )
             lista_raw = cursor.fetchall()
 
@@ -355,9 +320,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                 f"{u['nombre']} [{u['usuario']}] - {u.get('cargo') or 'Sin cargo'}": u["id"]
                 for u in lista_raw
             }
-            opciones_selectbox = ["-- Seleccione un Usuario --", "-- Todos los Usuarios --"] + list(
-                mapeo_opciones.keys()
-            )
+            opciones_selectbox = ["-- Seleccione un Usuario --", "-- Todos los Usuarios --"] + list(mapeo_opciones.keys())
 
             pendiente = st.session_state.get("filtro_usuario_pendiente")
             if pendiente and pendiente in opciones_selectbox:
@@ -369,12 +332,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
 
             col_f1, col_f2, col_f3 = st.columns([3, 1, 1])
             with col_f1:
-                st.selectbox(
-                    "Filtrar Usuarios:",
-                    options=opciones_selectbox,
-                    key="filtro_usuario_recursos",
-                    label_visibility="collapsed",
-                )
+                st.selectbox("Filtrar Usuarios:", options=opciones_selectbox, key="filtro_usuario_recursos", label_visibility="collapsed")
             with col_f2:
                 if st.button("🔍 Filtrar", key="btn_filtrar_usr_p1", use_container_width=True):
                     st.session_state.filtro_aplicado_p1 = True
@@ -388,22 +346,21 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             filtro_actual = st.session_state.filtro_usuario_recursos
             filtro_aplicado = st.session_state.filtro_aplicado_p1
             mostrar_todos = filtro_actual == "-- Todos los Usuarios --"
-            hay_filtro_especifico = (
-                filtro_actual != "-- Seleccione un Usuario --"
-                and filtro_actual != "-- Todos los Usuarios --"
-            )
+            hay_filtro_especifico = filtro_actual != "-- Seleccione un Usuario --" and filtro_actual != "-- Todos los Usuarios --"
 
             datos_filtrados = []
 
             if not filtro_aplicado:
-                st.info(
-                    "👤 Seleccione un usuario o 'Todos los Usuarios' y presione 'Filtrar' para visualizar y gestionar los registros."
-                )
+                st.info("👤 Seleccione un usuario o 'Todos los Usuarios' y presione 'Filtrar' para visualizar y gestionar los registros.")
             elif filtro_actual == "-- Seleccione un Usuario --":
                 st.warning("⚠️ Por favor, seleccione una opción válida y presione 'Filtrar'.")
             elif mostrar_todos:
                 cursor.execute(
-                    "SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo FROM usuarios ORDER BY id ASC"
+                    """
+                    SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo,
+                           bloqueado_permanente, intentos_fallidos, bloqueado_hasta
+                    FROM usuarios ORDER BY id ASC
+                    """
                 )
                 datos_filtrados = cursor.fetchall()
                 if datos_filtrados:
@@ -411,55 +368,51 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             elif hay_filtro_especifico and filtro_actual in mapeo_opciones:
                 id_sel = mapeo_opciones[filtro_actual]
                 cursor.execute(
-                    "SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo FROM usuarios WHERE id = %s",
-                    (id_sel,),
+                    """
+                    SELECT id, cedula, nombre, usuario, correo, rol, cargo, activo,
+                           bloqueado_permanente, intentos_fallidos, bloqueado_hasta
+                    FROM usuarios WHERE id = %s
+                    """, (id_sel,)
                 )
                 datos_filtrados = cursor.fetchall()
                 if datos_filtrados:
                     st.success("✅ Mostrando usuario seleccionado")
 
-            # TABLA HTML ESTILO SIMPOL (VERDE BOSQUE)
             if datos_filtrados:
                 html_lineas = [
                     """
                     <style>
-                        .tabla-recursos-usr { width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; }
-                        .tabla-recursos-usr th {
-                            background-color: #064e3b !important;
-                            color: #FFFFFF !important;
-                            font-weight: bold !important;
-                            text-align: center !important;
-                            padding: 12px 10px;
-                            border: 1px solid #dee2e6 !important;
-                            font-size: 13px;
-                            text-transform: uppercase;
-                        }
-                        .tabla-recursos-usr td {
-                            color: #0f172a !important;
-                            border: 1px solid #dee2e6 !important;
-                            padding: 10px;
-                            text-align: left;
-                            font-size: 13px;
-                        }
-                        .tabla-recursos-usr tr:nth-child(even) { background-color: #f8faf9; }
+                        body { margin: 0; padding: 0; background-color: transparent; }
+                        .tabla-recursos { width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Arial, sans-serif; }
+                        .tabla-recursos th { background-color: #0D47A1 !important; color: #FFFFFF !important; font-weight: bold; text-align: center; padding: 10px; border: 1px solid #dee2e6; font-size: 13px; text-transform: uppercase; }
+                        .tabla-recursos td { color: #1A2332; border: 1px solid #dee2e6; padding: 10px; text-align: left; font-size: 13px; }
+                        .tabla-recursos tr:nth-child(even) { background-color: #F5F9FF; }
+                        .text-success { color: #047857; font-weight: bold; }
+                        .text-danger { color: #b91c1c; font-weight: bold; }
+                        .text-warning { color: #b45309; font-weight: bold; }
+                        code { background-color: rgba(0,0,0,0.05); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
                     </style>
                     """,
-                    '<table class="tabla-recursos-usr"><thead><tr>'
-                    '<th style="width: 12%;">CÉDULA</th>'
-                    '<th style="width: 24%;">NOMBRE</th>'
-                    '<th style="width: 15%;">USUARIO</th>'
-                    '<th style="width: 23%;">CARGO</th>'
-                    '<th style="width: 13%;">ROL</th>'
-                    '<th style="width: 13%;">ESTATUS</th>'
+                    '<table class="tabla-recursos"><thead><tr>'
+                    '<th style="width: 11%;">CÉDULA</th>'
+                    '<th style="width: 22%;">NOMBRE</th>'
+                    '<th style="width: 14%;">USUARIO</th>'
+                    '<th style="width: 20%;">CARGO</th>'
+                    '<th style="width: 11%;">ROL</th>'
+                    '<th style="width: 11%;">ESTATUS</th>'
+                    '<th style="width: 11%;">BLOQUEO</th>'
                     "</tr></thead><tbody>",
                 ]
 
                 for u in datos_filtrados:
-                    estado_html = (
-                        '<span style="color: #047857; font-weight: bold;">ACTIVO</span>'
-                        if int(u["activo"]) == 1
-                        else '<span style="color: #b91c1c; font-weight: bold;">SUSPENDIDO</span>'
-                    )
+                    estado_html = '<span class="text-success">ACTIVO</span>' if int(u["activo"]) == 1 else '<span class="text-danger">SUSPENDIDO</span>'
+                    if int(u.get("bloqueado_permanente") or 0) == 1:
+                        bloqueo_html = '<span class="text-danger">PERMANENTE</span>'
+                    elif u.get("bloqueado_hasta"):
+                        bloqueo_html = f'<span class="text-warning">TEMPORAL ({str(u["bloqueado_hasta"])[:16]})</span>'
+                    else:
+                        bloqueo_html = '<span class="text-success">—</span>'
+
                     html_lineas.append("<tr>")
                     html_lineas.append(f'<td style="text-align: center;">{u["cedula"]}</td>')
                     html_lineas.append(f'<td><b>{u["nombre"]}</b></td>')
@@ -467,17 +420,13 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                     html_lineas.append(f'<td>{u.get("cargo") or "Sin cargo"}</td>')
                     html_lineas.append(f'<td style="text-align: center;">{str(u["rol"]).upper()}</td>')
                     html_lineas.append(f'<td style="text-align: center;">{estado_html}</td>')
+                    html_lineas.append(f'<td style="text-align: center;">{bloqueo_html}</td>')
                     html_lineas.append("</tr>")
 
                 html_lineas.append("</tbody></table>")
-                st.components.v1.html(
-                    "".join(html_lineas),
-                    height=max(140, len(datos_filtrados) * 44 + 62),
-                    scrolling=True,
-                )
+                components.html("".join(html_lineas), height=max(140, len(datos_filtrados) * 44 + 62), scrolling=True)
                 st.markdown("---")
 
-            # BOTONES DE ACCIÓN
             if not filtro_aplicado:
                 if st.button("➕ Registrar Usuario", key="btn_registrar_usr", use_container_width=True):
                     st.session_state.accion_usuarios = "registrar"
@@ -497,15 +446,12 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                 elif mostrar_todos:
                     col_t1, col_t2 = st.columns([2, 1])
                     with col_t1:
-                        st.info(
-                            "ℹ️ Con 'Todos los Usuarios' solo puede visualizar los datos. Para editar, suspender o eliminar, filtre por un usuario específico."
-                        )
+                        st.info("ℹ️ Con 'Todos los Usuarios' solo puede visualizar los datos. Para editar, suspender o eliminar, filtre por un usuario específico.")
                     with col_t2:
                         if st.button("➕ Registrar Usuario", key="btn_registrar_todos", use_container_width=True):
                             st.session_state.accion_usuarios = "registrar"
                             st.rerun()
 
-            # FORMULARIO: REGISTRAR
             if st.session_state.get("accion_usuarios") == "registrar":
                 st.markdown("### 📥 Nuevo Usuario")
                 with st.form("form_alta_usuario_recursos"):
@@ -532,11 +478,12 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                         elif not f_nombre.strip() or not f_user.strip() or not f_correo.strip() or not f_pass.strip():
                             st.error("❌ Cédula, nombre, usuario, correo y contraseña son obligatorios.")
                         else:
-                            _crear_nuevo_usuario(
-                                f_cedula, f_nombre, f_user, f_correo, f_pass, f_rol, f_cargo, user_id
-                            )
+                            ok_pol, msg_pol = validar_politica_clave(f_pass)
+                            if not ok_pol:
+                                st.error(f"❌ {msg_pol}")
+                            else:
+                                _crear_nuevo_usuario(f_cedula, f_nombre, f_user, f_correo, f_pass, f_rol, f_cargo, user_id)
 
-            # FORMULARIO: EDITAR
             if st.session_state.get("accion_usuarios") == "editar" and hay_filtro_especifico and datos_filtrados:
                 st.markdown("### 📝 Edición de Usuario")
                 usr_sel = datos_filtrados[0]
@@ -567,28 +514,29 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                             st.error("❌ La cédula debe tener entre 6 y 9 dígitos numéricos.")
                         elif not e_nombre.strip() or not e_correo.strip() or not justificacion.strip():
                             st.error("❌ Nombre, correo y justificación son obligatorios.")
+                        elif e_clave.strip():
+                            ok_pol, msg_pol = validar_politica_clave(e_clave)
+                            if not ok_pol:
+                                st.error(f"❌ {msg_pol}")
+                            else:
+                                _ejecutar_edicion_usuario(usr_sel, e_cedula, e_nombre, e_correo, e_rol, e_cargo, e_clave, user_id, justificacion)
                         else:
-                            _ejecutar_edicion_usuario(
-                                usr_sel,
-                                e_cedula,
-                                e_nombre,
-                                e_correo,
-                                e_rol,
-                                e_cargo,
-                                e_clave,
-                                user_id,
-                                justificacion,
-                            )
+                            _ejecutar_edicion_usuario(usr_sel, e_cedula, e_nombre, e_correo, e_rol, e_cargo, "", user_id, justificacion)
 
-            # FORMULARIO: ALTERAR ESTATUS
             if st.session_state.get("accion_usuarios") == "estatus" and hay_filtro_especifico and datos_filtrados:
                 st.markdown("### ⚙️ Alteración de Estatus")
                 usr_sel = datos_filtrados[0]
                 estado_actual = "ACTIVO" if int(usr_sel["activo"]) == 1 else "SUSPENDIDO"
+                if int(usr_sel.get("bloqueado_permanente") or 0) == 1:
+                    estado_actual = "BLOQUEADO PERMANENTE"
                 st.info(f"ℹ️ Estatus actual: **{estado_actual}**")
 
+                opciones_estado = ["Activar", "Suspender"]
+                if int(usr_sel.get("bloqueado_permanente") or 0) == 1:
+                    opciones_estado.append("Desbloquear")
+
                 with st.form("form_estatus_usuario_recursos"):
-                    nuevo_estado = st.selectbox("Nuevo Estatus:", ["Activar", "Suspender"])
+                    nuevo_estado = st.selectbox("Nuevo Estatus:", opciones_estado)
                     justificacion = st.text_input("Justificación:")
 
                     col_btn1, col_btn2 = st.columns(2)
@@ -603,17 +551,12 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                         if not justificacion.strip():
                             st.error("❌ La justificación es obligatoria.")
                         else:
-                            _ejecutar_cambio_estatus(
-                                usr_sel, nuevo_estado, user_id, user_login, justificacion
-                            )
+                            _ejecutar_cambio_estatus(usr_sel, nuevo_estado, user_id, user_login, justificacion)
 
-            # FORMULARIO: ELIMINAR
             if st.session_state.get("accion_usuarios") == "eliminar" and hay_filtro_especifico and datos_filtrados:
                 st.markdown("### 🗑️ Eliminación de Usuario")
                 usr_sel = datos_filtrados[0]
-                st.warning(
-                    f"⚠️ Vas a eliminar permanentemente al usuario **{usr_sel['nombre']}** (`{usr_sel['usuario']}`)."
-                )
+                st.warning(f"⚠️ Vas a eliminar permanentemente al usuario **{usr_sel['nombre']}** (`{usr_sel['usuario']}`).")
 
                 with st.form("form_eliminar_usuario_recursos"):
                     justificacion = st.text_input("Motivo de eliminación:")
@@ -643,9 +586,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             if conn:
                 conn.close()
 
-    # ======================================================================
-    # PESTAÑA 2: HISTÓRICO DE USUARIOS
-    # ======================================================================
+    # PESTAÑA 2
     with tab2:
         conn_p2 = None
         cursor_p2 = None
@@ -655,21 +596,14 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             cursor_p2.execute("SELECT id, usuario FROM usuarios ORDER BY usuario ASC")
             raw_usuarios_p2 = cursor_p2.fetchall()
 
-            opciones_auditoria = ["-- Seleccione un Usuario --", "-- Todos los Usuarios --"] + [
-                row["usuario"] for row in raw_usuarios_p2
-            ]
+            opciones_auditoria = ["-- Seleccione un Usuario --", "-- Todos los Usuarios --"] + [row["usuario"] for row in raw_usuarios_p2]
 
             if st.session_state.filtro_auditoria_usr not in opciones_auditoria:
                 st.session_state.filtro_auditoria_usr = "-- Seleccione un Usuario --"
 
             col_aud1, col_aud2, col_aud3 = st.columns([3, 1, 1])
             with col_aud1:
-                st.selectbox(
-                    "Filtrar por Usuario:",
-                    options=opciones_auditoria,
-                    key="filtro_auditoria_usr",
-                    label_visibility="collapsed",
-                )
+                st.selectbox("Filtrar por Usuario:", options=opciones_auditoria, key="filtro_auditoria_usr", label_visibility="collapsed")
             with col_aud2:
                 if st.button("🔍 Filtrar", key="btn_filtrar_usr_p2", use_container_width=True):
                     st.session_state.filtro_aplicado_p2 = True
@@ -683,9 +617,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
             filtro_aplicado_p2 = st.session_state.filtro_aplicado_p2
 
             if not filtro_aplicado_p2:
-                st.info(
-                    "👤 Seleccione un usuario o 'Todos los Usuarios' y presione 'Filtrar' para evaluar sus operaciones históricas."
-                )
+                st.info("👤 Seleccione un usuario o 'Todos los Usuarios' y presione 'Filtrar' para evaluar sus operaciones históricas.")
             elif filtro_aud == "-- Seleccione un Usuario --":
                 st.warning("⚠️ Por favor, seleccione una opción válida.")
             else:
@@ -694,9 +626,7 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                         """
                         SELECT id, fecha_evento, usuario_afectado, accion_realizada,
                                valor_anterior, valor_nuevo, comentario
-                        FROM historico_usuarios
-                        ORDER BY fecha_evento DESC
-                        LIMIT 200
+                        FROM historico_usuarios ORDER BY fecha_evento DESC LIMIT 200
                         """
                     )
                 else:
@@ -704,11 +634,8 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                         """
                         SELECT id, fecha_evento, usuario_afectado, accion_realizada,
                                valor_anterior, valor_nuevo, comentario
-                        FROM historico_usuarios
-                        WHERE usuario_afectado = %s
-                        ORDER BY fecha_evento DESC
-                        """,
-                        (filtro_aud,),
+                        FROM historico_usuarios WHERE usuario_afectado = %s ORDER BY fecha_evento DESC
+                        """, (filtro_aud,)
                     )
 
                 datos_aud = cursor_p2.fetchall()
@@ -717,29 +644,17 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                     html = [
                         """
                         <style>
-                            .tabla-recursos-usr { width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; }
-                            .tabla-recursos-usr th {
-                                background-color: #064e3b !important;
-                                color: #FFFFFF !important;
-                                font-weight: bold !important;
-                                text-align: center !important;
-                                padding: 12px 10px;
-                                border: 1px solid #dee2e6 !important;
-                                font-size: 13px;
-                                text-transform: uppercase;
-                            }
-                            .tabla-recursos-usr td {
-                                color: #0f172a !important;
-                                border: 1px solid #dee2e6 !important;
-                                padding: 10px;
-                                text-align: left;
-                                font-size: 13px;
-                            }
-                            .tabla-recursos-usr tr:nth-child(even) { background-color: #f8faf9; }
+                            body { margin: 0; padding: 0; background-color: transparent; }
+                            .tabla-recursos { width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Arial, sans-serif; }
+                            .tabla-recursos th { background-color: #0D47A1 !important; color: #FFFFFF !important; font-weight: bold; text-align: center; padding: 10px; border: 1px solid #dee2e6; font-size: 13px; text-transform: uppercase; }
+                            .tabla-recursos td { color: #1A2332; border: 1px solid #dee2e6; padding: 10px; text-align: left; font-size: 13px; }
+                            .tabla-recursos tr:nth-child(even) { background-color: #F5F9FF; }
+                            code { background-color: rgba(0,0,0,0.05); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
                         </style>
                         """,
-                        '<table class="tabla-recursos-usr"><thead><tr>'
-                        "<th>FECHA</th><th>USUARIO</th><th>ACCIÓN</th><th>ANTERIOR</th><th>NUEVO</th><th>JUSTIFICACIÓN</th>"
+                        '<table class="tabla-recursos"><thead><tr>'
+                        "<th>FECHA</th><th>USUARIO</th><th>ACCIÓN</th>"
+                        "<th>ANTERIOR</th><th>NUEVO</th><th>JUSTIFICACIÓN</th>"
                         "</tr></thead><tbody>",
                     ]
 
@@ -754,31 +669,25 @@ def mostrar_gestion_usuarios(usuario_actual: dict | None = None) -> None:
                         elif accion == "MOD_DATOS":
                             texto = "edición de usuario"
                         elif accion == "MOD_ESTADO":
-                            texto = (
-                                "suspensión de usuario"
-                                if "SUSPENDIDO" in val_nue.upper()
-                                else "activación de usuario"
-                            )
+                            texto = "suspensión de usuario" if "SUSPENDIDO" in val_nue.upper() else "activación de usuario"
                         elif accion == "ELIMINACION":
                             texto = "eliminación de usuario"
+                        elif accion == "CAMBIO_CLAVE":
+                            texto = "cambio de contraseña"
                         else:
                             texto = accion.lower()
 
                         html.append("<tr>")
                         html.append(f'<td style="font-size:12px;">{row["fecha_evento"]}</td>')
                         html.append(f'<td><code>{row["usuario_afectado"]}</code></td>')
-                        html.append(f'<td style="font-weight:bold;color:#064e3b;">{texto}</td>')
+                        html.append(f'<td style="font-weight:bold; color:#0D47A1;">{texto}</td>')
                         html.append(f"<td>{val_ant}</td>")
                         html.append(f"<td><b>{val_nue}</b></td>")
-                        html.append(f'<td style="font-size:12px;font-style:italic;">{comm}</td>')
+                        html.append(f'<td style="font-size:12px; font-style:italic;">{comm}</td>')
                         html.append("</tr>")
 
                     html.append("</tbody></table>")
-                    st.components.v1.html(
-                        "".join(html),
-                        height=max(180, len(datos_aud) * 45 + 65),
-                        scrolling=True,
-                    )
+                    components.html("".join(html), height=max(180, len(datos_aud) * 45 + 65), scrolling=True)
                 else:
                     st.warning("📭 No se encontraron transacciones en el histórico de usuarios.")
 

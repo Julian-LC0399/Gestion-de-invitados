@@ -14,6 +14,9 @@ MINUTOS_BLOQUEO = 15
 HISTORICO_CLAVES_LIMITE = 5
 
 
+# ==========================================================================
+# UTILIDADES DE RECURSOS
+# ==========================================================================
 def get_resource_path(relative_path: str) -> str:
     """Localiza recursos dentro del paquete o en desarrollo."""
     if hasattr(sys, "_MEIPASS"):
@@ -22,36 +25,50 @@ def get_resource_path(relative_path: str) -> str:
 
 
 def get_logo_base64() -> tuple[str | None, str | None]:
-    """Carga el logo o ícono y lo convierte a base64."""
+    """
+    Carga el logo principal. Prioridad:
+      1. logo.png
+      2. logo.jpg / logo.jpeg
+      3. logo.ico
+      4. favicon.ico
+    """
     logo_paths = [
-        get_resource_path("favicon.ico"),
         get_resource_path("logo.png"),
         get_resource_path("logo.jpg"),
-        "favicon.ico",
+        get_resource_path("logo.jpeg"),
+        get_resource_path("logo.ico"),
+        get_resource_path("favicon.ico"),
         "logo.png",
         "logo.jpg",
+        "logo.jpeg",
+        "logo.ico",
+        "favicon.ico",
     ]
+
+    mime_map = {
+        ".ico": "image/x-icon",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+    }
 
     for path in logo_paths:
         if os.path.exists(path):
             try:
                 with open(path, "rb") as f:
                     img_data = f.read()
-                    ext = os.path.splitext(path)[1].lower()
-                    mime_map = {
-                        ".ico": "image/x-icon",
-                        ".jpg": "image/jpeg",
-                        ".jpeg": "image/jpeg",
-                        ".png": "image/png",
-                    }
-                    mime = mime_map.get(ext, "image/png")
-                    return base64.b64encode(img_data).decode(), mime
+                ext = os.path.splitext(path)[1].lower()
+                mime = mime_map.get(ext, "image/png")
+                return base64.b64encode(img_data).decode(), mime
             except Exception:
                 continue
 
     return None, None
 
 
+# ==========================================================================
+# BLOQUEO DE AUTOCOMPLETADO
+# ==========================================================================
 def bloquear_autocompletado() -> None:
     """Fuerza autocomplete=off en los inputs y neutraliza el autofill del navegador."""
     st.markdown(
@@ -77,7 +94,6 @@ def bloquear_autocompletado() -> None:
         (function() {
             try {
                 const doc = window.parent.document;
-
                 const aplicar = () => {
                     doc.querySelectorAll('input').forEach(el => {
                         el.setAttribute('autocomplete', 'off');
@@ -86,9 +102,7 @@ def bloquear_autocompletado() -> None:
                         el.setAttribute('spellcheck', 'false');
                     });
                 };
-
                 aplicar();
-
                 const obs = new MutationObserver(aplicar);
                 obs.observe(doc.body, { childList: true, subtree: true });
             } catch (e) {
@@ -102,6 +116,9 @@ def bloquear_autocompletado() -> None:
     )
 
 
+# ==========================================================================
+# BITÁCORA / SEGURIDAD
+# ==========================================================================
 def obtener_ip_local() -> str:
     try:
         return socket.gethostbyname(socket.gethostname())
@@ -117,7 +134,6 @@ def registrar_evento_acceso(
     detalle: str,
     conn=None,
 ) -> None:
-    """Registra eventos de autenticación y sesión en bitacora_acceso."""
     ip_origen = obtener_ip_local()
     cerrar_conn = False
     if conn is None:
@@ -141,26 +157,26 @@ def registrar_evento_acceso(
             conn.close()
 
 
+# ==========================================================================
+# HASH Y POLÍTICA DE CLAVES
+# ==========================================================================
 def hashear_password(password_plano: str) -> str:
     return bcrypt.hashpw(password_plano.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verificar_password(password_plano: str, password_hash: str) -> bool:
-    if not password_hash:
+    if not password_hash or not password_hash.startswith(("$2a$", "$2b$", "$2y$")):
         return False
     try:
-        if password_hash.startswith(("$2a$", "$2b$", "$2y$")):
-            return bcrypt.checkpw(
-                password_plano.encode("utf-8"),
-                password_hash.encode("utf-8"),
-            )
-    except ValueError:
+        return bcrypt.checkpw(
+            password_plano.encode("utf-8"),
+            password_hash.encode("utf-8"),
+        )
+    except Exception:
         return False
-    return password_plano == password_hash
 
 
 def validar_politica_clave(clave_nueva: str) -> tuple[bool, str]:
-    """Valida requisitos mínimos de seguridad para una nueva contraseña."""
     if len(clave_nueva) < 4:
         return False, "La contraseña debe tener al menos 4 caracteres."
     if not re.search(r"[A-Za-z0-9]", clave_nueva):
@@ -187,6 +203,9 @@ def obtener_permisos_por_rol(rol: str) -> list[str]:
         conn.close()
 
 
+# ==========================================================================
+# INTENTOS FALLIDOS / LOGIN
+# ==========================================================================
 def _registrar_intento_fallido(usuario: dict, usuario_login: str) -> str:
     nuevos_intentos = int(usuario.get("intentos_fallidos") or 0) + 1
     bloqueo_hasta = None
@@ -234,7 +253,6 @@ def _registrar_intento_fallido(usuario: dict, usuario_login: str) -> str:
 
 
 def procesar_login(usuario_login: str, password: str) -> dict:
-    """Valida credenciales por nombre de usuario, bloqueos y estado de cuenta."""
     usuario_limpio = usuario_login.strip().lower()
     conn = get_connection()
     try:
@@ -243,7 +261,6 @@ def procesar_login(usuario_login: str, password: str) -> dict:
                 """
                 SELECT
                     id, cedula, nombre, usuario, correo, password_hash,
-                    debe_cambiar_clave, fecha_expiracion_clave,
                     intentos_fallidos, bloqueado_hasta, bloqueado_permanente,
                     rol, cargo, activo
                 FROM usuarios
@@ -307,16 +324,12 @@ def procesar_login(usuario_login: str, password: str) -> dict:
         msg_fallo = _registrar_intento_fallido(usuario, usuario_limpio)
         return {"exito": False, "mensaje": msg_fallo}
 
+    # Credenciales correctas
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """
-                UPDATE usuarios
-                SET intentos_fallidos = 0,
-                    bloqueado_hasta = NULL
-                WHERE id = %s
-                """,
+                "UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = %s",
                 (usuario["id"],),
             )
         conn.commit()
@@ -334,15 +347,16 @@ def procesar_login(usuario_login: str, password: str) -> dict:
 
     usuario.pop("password_hash", None)
     usuario["permisos"] = permisos
+    usuario["debe_cambiar_clave"] = False 
+    
     return {
         "exito": True,
         "usuario": usuario,
-        "debe_cambiar_clave": bool(usuario.get("debe_cambiar_clave")),
+        "debe_cambiar_clave": False,
     }
 
 
 def autenticar_usuario(usuario_login: str, password: str) -> dict | None:
-    """Compatibilidad directa con el flujo de sesión de recursos."""
     res = procesar_login(usuario_login, password)
     if res.get("exito"):
         return res["usuario"]
@@ -351,30 +365,25 @@ def autenticar_usuario(usuario_login: str, password: str) -> dict | None:
 
 def cambiar_clave_usuario(
     usuario_id: int,
-    clave_actual: str,
     clave_nueva: str,
     cambiado_por: int | None = None,
 ) -> dict:
-    """Verifica clave actual, evita reutilizar claves recientes y registra en historico_claves."""
+    """
+    Cambia la clave SIN pedir la anterior (flujo de "Olvidé mi contraseña").
+    """
+    es_valida, msg_politica = validar_politica_clave(clave_nueva)
+    if not es_valida:
+        return {"exito": False, "mensaje": msg_politica}
+
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, usuario, password_hash
-                FROM usuarios
-                WHERE id = %s
-                LIMIT 1
-                """,
-                (usuario_id,),
-            )
+            cur.execute("SELECT id, usuario FROM usuarios WHERE id = %s LIMIT 1", (usuario_id,))
             user = cur.fetchone()
             if not user:
                 return {"exito": False, "mensaje": "El usuario no existe."}
 
-            if not verificar_password(clave_actual, user["password_hash"]):
-                return {"exito": False, "mensaje": "La contraseña actual es incorrecta."}
-
+            # Verificar histórico (no reutilizar las últimas 5)
             cur.execute(
                 """
                 SELECT clave_hash
@@ -402,6 +411,7 @@ def cambiar_clave_usuario(
                 SET password_hash = %s,
                     debe_cambiar_clave = 0,
                     fecha_ultimo_cambio_clave = NOW(),
+                    fecha_expiracion_clave = NULL,
                     intentos_fallidos = 0,
                     bloqueado_hasta = NULL
                 WHERE id = %s
@@ -420,8 +430,10 @@ def cambiar_clave_usuario(
             cur.execute(
                 """
                 INSERT INTO historico_usuarios
-                    (usuario_id, usuario_afectado, accion_realizada, valor_anterior, valor_nuevo, comentario)
-                VALUES (%s, %s, 'CAMBIO_CLAVE', 'HASH_ANTERIOR', 'HASH_ACTUALIZADO', 'Cambio de contraseña')
+                    (usuario_id, usuario_afectado, accion_realizada,
+                     valor_anterior, valor_nuevo, comentario)
+                VALUES (%s, %s, 'CAMBIO_CLAVE',
+                        'HASH_ANTERIOR', 'HASH_ACTUALIZADO', 'Cambio de contraseña (vía olvido)')
                 """,
                 (actor_id, user["usuario"]),
             )
@@ -446,17 +458,21 @@ def cerrar_sesion_usuario(usuario: dict | None) -> None:
         )
 
 
+# ==========================================================================
+# UI DEL LOGIN (ESTILOS EXACTOS DE "auth 2.py")
+# ==========================================================================
 def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
+    """Dibuja el encabezado corporativo con el estilo SIMPOL."""
     if logo_b64:
         st.markdown(
             f"""
             <div style='text-align: center; padding: 10px 0 5px 0;'>
                 <div style='display: flex; align-items: center; justify-content: center; gap: 15px;'>
-                    <img src="data:{logo_mime};base64,{logo_b64}"
-                         style='width: 56px; height: 56px; object-fit: contain;'
-                         alt="Logo">
-                    <h1 style='color: #003366; font-size: 46px; font-weight: 900; margin: 0; letter-spacing: 1.5px;'>
-                        RECURSOS
+                    <img src="data:{logo_mime};base64,{logo_b64}" 
+                         style='width: 60px; height: 60px; object-fit: contain;' 
+                         alt="AgroFalini Logo">
+                    <h1 style='color: #003366; font-size: 52px; font-weight: 900; margin: 0; letter-spacing: 2px;'>
+                        FIESTAS
                     </h1>
                 </div>
             </div>
@@ -467,8 +483,8 @@ def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
         st.markdown(
             """
             <div style='text-align: center; padding: 10px 0 5px 0;'>
-                <h1 style='color: #003366; font-size: 46px; font-weight: 900; margin-bottom: 5px; letter-spacing: 1.5px;'>
-                    RECURSOS
+                <h1 style='color: #003366; font-size: 52px; font-weight: 900; margin-bottom: 5px; letter-spacing: 2px;'>
+                    FIESTAS
                 </h1>
             </div>
             """,
@@ -478,10 +494,14 @@ def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
     st.markdown(
         """
         <div style='text-align: center; padding: 0 0 15px 0;'>
-            <h3 style='color: #1a5276; font-size: 20px; font-weight: 600; margin: 0; letter-spacing: 0.5px;'>
-                Sistema de Control y Asignación de Recursos
+            <h3 style='color: #1a5276; font-size: 22px; font-weight: 600; margin: 0; 
+                       background: linear-gradient(90deg, #003366, #1a6b8a);
+                       -webkit-background-clip: text;
+                       -webkit-text-fill-color: transparent;
+                       letter-spacing: 1px;'>
+                Sistema de Gestión de Fiestas
             </h3>
-            <div style='width: 60%; height: 3px; background: linear-gradient(90deg, #003366, #3498db);
+            <div style='width: 60%; height: 3px; background: linear-gradient(90deg, #003366, #3498db); 
                         margin: 8px auto 0 auto; border-radius: 2px;'>
             </div>
         </div>
@@ -491,120 +511,137 @@ def _encabezado_login(logo_b64: str | None, logo_mime: str | None) -> None:
     st.write("---")
 
 
-def _formulario_recuperacion(canvas_login, logo_b64: str | None, logo_mime: str | None) -> None:
+def _formulario_recuperacion(logo_b64: str | None, logo_mime: str | None) -> None:
     bloquear_autocompletado()
 
-    with canvas_login.container():
-        _, col2, _ = st.columns([1, 2, 1])
+    _, col2, _ = st.columns([1, 2, 1])
 
-        with col2:
-            st.markdown('<div class="login-container">', unsafe_allow_html=True)
-            _encabezado_login(logo_b64, logo_mime)
+    with col2:
+        st.markdown('<div class="login-container">', unsafe_allow_html=True)
+        _encabezado_login(logo_b64, logo_mime)
 
-            st.markdown(
-                "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Restablecer Contraseña</p>",
-                unsafe_allow_html=True,
+        st.markdown(
+            "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Restablecer Contraseña</p>",
+            unsafe_allow_html=True,
+        )
+
+        with st.form("recuperacion_form", clear_on_submit=False):
+            usuario = st.text_input("Usuario", key="rec_usuario")
+            clave_nueva = st.text_input(
+                "Nueva contraseña",
+                type="password",
+                key="rec_clave_nueva",
             )
 
-            with st.form("recuperacion_form", clear_on_submit=False):
-                usuario = st.text_input("Usuario", key="rec_usuario")
-                clave_actual = st.text_input("Contraseña actual", type="password", key="rec_clave_actual")
-                clave_nueva = st.text_input("Nueva contraseña", type="password", key="rec_clave_nueva")
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                submit_cambio = st.form_submit_button("ACTUALIZAR", use_container_width=True)
+            with col_btn2:
+                submit_volver = st.form_submit_button("VOLVER", use_container_width=True)
 
-                col_btn1, col_btn2 = st.columns(2)
-                with col_btn1:
-                    submit_cambio = st.form_submit_button("ACTUALIZAR", use_container_width=True)
-                with col_btn2:
-                    submit_volver = st.form_submit_button("VOLVER", use_container_width=True)
+            if submit_volver:
+                st.session_state["modo_recuperacion"] = False
+                st.rerun()
 
-                if submit_volver:
-                    st.session_state["modo_recuperacion"] = False
-                    canvas_login.empty()
-                    st.rerun()
-
-                if submit_cambio:
-                    if not usuario or not clave_actual or not clave_nueva:
-                        st.warning("Debe completar todos los campos.")
+            if submit_cambio:
+                if not usuario or not clave_nueva:
+                    st.warning("Debe completar todos los campos.")
+                else:
+                    es_valida, msg_politica = validar_politica_clave(clave_nueva)
+                    if not es_valida:
+                        st.error(msg_politica)
                     else:
-                        es_valida, msg_politica = validar_politica_clave(clave_nueva)
-                        if not es_valida:
-                            st.error(msg_politica)
-                        else:
-                            conn = get_connection()
-                            try:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        "SELECT id FROM usuarios WHERE LOWER(usuario) = %s LIMIT 1",
-                                        (usuario.strip().lower(),),
-                                    )
-                                    user = cur.fetchone()
-                            finally:
-                                conn.close()
-
-                            if not user:
-                                st.error("El usuario no existe.")
-                            else:
-                                resultado = cambiar_clave_usuario(
-                                    usuario_id=user["id"],
-                                    clave_actual=clave_actual,
-                                    clave_nueva=clave_nueva,
+                        conn = get_connection()
+                        try:
+                            with conn.cursor() as cur:
+                                cur.execute(
+                                    "SELECT id FROM usuarios WHERE LOWER(usuario) = %s LIMIT 1",
+                                    (usuario.strip().lower(),),
                                 )
-                                if not resultado.get("exito"):
-                                    st.error(resultado.get("mensaje", "No se pudo actualizar la contraseña."))
-                                else:
-                                    st.success("Contraseña actualizada correctamente. Inicie sesión.")
-                                    st.session_state["modo_recuperacion"] = False
-                                    for _k in ["usuario", "vista_activa"]:
-                                        st.session_state.pop(_k, None)
-                                    canvas_login.empty()
-                                    st.rerun()
+                                user = cur.fetchone()
+                        finally:
+                            conn.close()
 
-            st.markdown("</div>", unsafe_allow_html=True)
+                        if not user:
+                            st.error("El usuario no existe.")
+                        else:
+                            resultado = cambiar_clave_usuario(
+                                usuario_id=user["id"],
+                                clave_nueva=clave_nueva,
+                            )
+                            if not resultado.get("exito"):
+                                st.error(
+                                    resultado.get("mensaje", "No se pudo actualizar la contraseña.")
+                                )
+                            else:
+                                st.success("Contraseña actualizada correctamente. Inicie sesión.")
+                                st.session_state["modo_recuperacion"] = False
+                                for _k in ["usuario", "vista_activa", "_vista_anterior"]:
+                                    st.session_state.pop(_k, None)
+                                st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 def mostrar_login() -> None:
     logo_b64, logo_mime = get_logo_base64()
     bloquear_autocompletado()
 
-    canvas_login = st.empty()
-
+    # Modo recuperación
     if st.session_state.get("modo_recuperacion", False):
-        _formulario_recuperacion(canvas_login, logo_b64, logo_mime)
+        _formulario_recuperacion(logo_b64, logo_mime)
         return
 
-    with canvas_login.container():
-        _, col2, _ = st.columns([1, 2, 1])
+    _, col2, _ = st.columns([1, 2, 1])
 
-        with col2:
-            st.markdown('<div class="login-container">', unsafe_allow_html=True)
-            _encabezado_login(logo_b64, logo_mime)
+    with col2:
+        st.markdown('<div class="login-container">', unsafe_allow_html=True)
 
-            with st.form("login_form", clear_on_submit=False):
-                st.markdown(
-                    "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Acceso al Sistema</p>",
-                    unsafe_allow_html=True,
-                )
-                usuario = st.text_input("Usuario", key="input_user_login")
-                clave = st.text_input("Contraseña", type="password", key="input_pass_login")
+        _encabezado_login(logo_b64, logo_mime)
 
-                if st.form_submit_button("INGRESAR", use_container_width=True):
-                    if not usuario or not clave:
-                        st.warning("Debe ingresar usuario y contraseña.")
+        with st.form("login_form", clear_on_submit=False):
+            st.markdown(
+                "<p style='color: #003366; font-weight: bold; font-size: 16px;'>Acceso al Sistema</p>",
+                unsafe_allow_html=True,
+            )
+            usuario = st.text_input("Usuario", key="input_user_login")
+
+            clave = st.text_input(
+                "Contraseña",
+                type="password",
+                key="input_pass_login",
+            )
+
+            if st.form_submit_button("INGRESAR", use_container_width=True):
+                if not usuario or not clave:
+                    st.warning("Debe ingresar usuario y contraseña.")
+                else:
+                    resultado = procesar_login(usuario, clave)
+                    if resultado.get("exito"):
+                        st.session_state.usuario = resultado["usuario"]
+                        st.session_state.vista_activa = "inicio"
+                        st.rerun()
                     else:
-                        resultado = procesar_login(usuario, clave)
-                        if resultado.get("exito"):
-                            st.session_state.usuario = resultado["usuario"]
-                            st.session_state.vista_activa = "inicio"
-                            canvas_login.empty()
-                            st.rerun()
-                        else:
-                            st.error(resultado.get("mensaje", "Credenciales incorrectas."))
+                        st.error(resultado.get("mensaje", "Credenciales incorrectas."))
 
-            col_link1, col_link2, col_link3 = st.columns([1, 2, 1])
-            with col_link2:
-                if st.button("¿Olvidaste tu contraseña?", use_container_width=True, key="btn_ir_recuperacion"):
-                    st.session_state["modo_recuperacion"] = True
-                    canvas_login.empty()
-                    st.rerun()
+        col_link1, col_link2, col_link3 = st.columns([1, 2, 1])
+        with col_link2:
+            if st.button(
+                "¿Olvidaste tu contraseña?",
+                use_container_width=True,
+                key="btn_ir_recuperacion",
+            ):
+                st.session_state["modo_recuperacion"] = True
+                st.rerun()
 
-            st.markdown("</div>", unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # Footer
+    st.markdown(
+        """
+        <div style='text-align: center; color: #999; font-size: 12px; margin-top: 50px;'>
+            2026 AgroFalini Corp | Sistema de Gestión de Fiestas
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
